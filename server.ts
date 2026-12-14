@@ -7,8 +7,8 @@ import express, { type NextFunction, type Request, type Response } from 'express
 import { createServer as createViteServer } from 'vite';
 import { and, count, desc, eq, ne } from 'drizzle-orm';
 import { z } from 'zod';
-import { db } from './src/db/index.ts';
 import {
+  db,
   bookings,
   customers,
   emailLogs,
@@ -17,7 +17,7 @@ import {
   users,
   vehicleAvailability,
   vehicles,
-} from './src/db/schema.ts';
+} from './src/db/index.ts';
 import { ensureDatabaseBootstrapped, hashPassword, verifyPassword } from './src/db/seed.ts';
 import {
   createOwnerToken,
@@ -488,8 +488,8 @@ async function startServer() {
         pricing: mapPricing(pricingRow),
         vehicles: vehicleRows
           .map(mapVehicle)
-          .sort((a, b) => a.seats - b.seats || a.sortOrder - b.sortOrder),
-        availabilityBlocks: blockRows.map((b) => ({
+          .sort((a: any, b: any) => a.seats - b.seats || a.sortOrder - b.sortOrder),
+        availabilityBlocks: blockRows.map((b: any) => ({
           id: b.id,
           vehicleId: b.vehicleId,
           startDate: b.startDate,
@@ -562,7 +562,7 @@ async function startServer() {
         .select()
         .from(vehicleAvailability)
         .where(eq(vehicleAvailability.vehicleId, vehicle.id));
-      const hasConflict = existingBlocks.some((blk) =>
+      const hasConflict = existingBlocks.some((blk: any) =>
         hasDateRangeOverlap(data.outboundDate, spanEnd, blk.startDate, blk.endDate)
       );
       if (hasConflict) {
@@ -1201,7 +1201,7 @@ async function startServer() {
       }
 
       res.json({
-        bookings: allBookings.map((b) =>
+        bookings: allBookings.map((b: any) =>
           mapBookingRow(b, custMap[b.customerId], vehMap[b.vehicleId], logMap[b.id] || [])
         ),
       });
@@ -1276,7 +1276,7 @@ async function startServer() {
           .from(vehicleAvailability)
           .where(eq(vehicleAvailability.vehicleId, vehicle.id));
         const conflicting = blocks.some(
-          (blk) =>
+          (blk: any) =>
             blk.bookingId !== existing.id &&
             hasDateRangeOverlap(nextOutboundDate, spanEnd, blk.startDate, blk.endDate)
         );
@@ -1443,7 +1443,7 @@ async function startServer() {
       res.json({
         vehicles: rows
           .map(mapVehicle)
-          .sort((a, b) => a.seats - b.seats || a.sortOrder - b.sortOrder),
+          .sort((a: any, b: any) => a.seats - b.seats || a.sortOrder - b.sortOrder),
       });
     } catch (err) {
       console.error('GET /api/owner/vehicles failed:', err);
@@ -1640,7 +1640,7 @@ async function startServer() {
       for (const v of allVehicles) vehMap[v.id] = v;
 
       res.json({
-        blocks: blocks.map((b) => ({
+        blocks: blocks.map((b: any) => ({
           id: b.id,
           vehicleId: b.vehicleId,
           startDate: b.startDate,
@@ -1649,7 +1649,7 @@ async function startServer() {
           bookingId: b.bookingId ?? null,
           notes: b.notes ?? null,
         })),
-        bookings: activeBookings.map((b) =>
+        bookings: activeBookings.map((b: any) =>
           mapBookingRow(b, custMap[b.customerId], vehMap[b.vehicleId])
         ),
       });
