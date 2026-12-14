@@ -1,0 +1,1749 @@
+import 'dotenv/config';
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import zlib from 'node:zlib';
+import express, { type NextFunction, type Request, type Response } from 'express';
+import { createServer as createViteServer } from 'vite';
+import { and, count, desc, eq, ne } from 'drizzle-orm';
+import { z } from 'zod';
+import { db } from './src/db/index.ts';
+import {
+  bookings,
+  customers,
+  emailLogs,
+  pricingSettings,
+  quotations,
+  users,
+  vehicleAvailability,
+  vehicles,
+} from './src/db/schema.ts';
+import { ensureDatabaseBootstrapped, hashPassword, verifyPassword } from './src/db/seed.ts';
+import {
+  createOwnerToken,
+  requireOwnerAuth,
+  type AuthenticatedRequest,
+} from './src/middleware/auth.ts';
+import { generateQuotationPdfBuffer } from './src/server/pdfGenerator.ts';
+import { sendQuotationEmail } from './src/server/emailService.ts';
+import {
+  calculateQuotationPrice,
+  generateQuotationReference,
+  hasDateRangeOverlap,
+} from './src/utils/pricing.ts';
+import {
+  buildRobotsTxt,
+  buildSitemapXml,
+  isSafeAssetUrl,
+  normalizeBaseUrl,
+} from './src/utils/seo.ts';
+import type {
+  DowntimePricingMode,
+  Language,
+  PricingSettings,
+  QuotationSnapshot,
+  TourPackage,
+  TripType,
+  Vehicle,
+} from './src/types/booking.ts';
+
+const PORT = Number(process.env['PORT'] || 3000);
+const PUBLIC_ASSETS_DIR = path.resolve(process.cwd(), 'public', 'assets');
+const UPLOADS_DIR = path.resolve(process.cwd(), 'public', 'uploads');
+
+function createRateLimiter(windowMs: number, maxRequests: number) {
+  const hits = new Map<string, { count: number; resetAt: number }>();
+  return (req: Request, res: Response, next: NextFunction) => {
+    const now = Date.now();
+    if (hits.size > 2000) {
+      for (const [key, entry] of hits) {
+        if (now >= entry.resetAt) hits.delete(key);
+      }
+    }
+    const clientIp = req.ip || req.socket.remoteAddress || 'unknown';
+    const record = hits.get(clientIp);
+    if (record && now < record.resetAt) {
+      if (record.count >= maxRequests) {
+        res.status(429).json({
+          error: 'Too many requests. Please wait a moment and try again.',
+        });
+        return;
+      }
+      record.count += 1;
+    } else {
+      hits.set(clientIp, { count: 1, resetAt: now + windowMs });
+    }
+    next();
+  };
+}
+
+function resolveSiteOrigin(req: Request): string {
+  const configured = process.env['APP_URL']?.trim();
+  if (configured) return normalizeBaseUrl(configured);
+  const proto = req.headers['x-forwarded-proto']?.toString().split(',')[0]?.trim() || req.protocol || 'https';
+  const host = req.headers['x-forwarded-host']?.toString().split(',')[0]?.trim() || req.get('host') || 'autocaresrehene.com';
+  return normalizeBaseUrl(`${proto}://${host}`);
+}
+
+const COMPRESSIBLE_CONTENT_TYPE = /^(?:text\/|application\/(?:json|javascript|xml|xhtml\+xml)|image\/svg\+xml)/i;
+
+function compressionMiddleware(req: Request, res: Response, next: NextFunction): void {
+  const acceptEncoding = String(req.headers['accept-encoding'] || '');
+  const encoding: 'br' | 'gzip' | null = acceptEncoding.includes('br')
+    ? 'br'
+    : acceptEncoding.includes('gzip')
+      ? 'gzip'
+      : null;
+
+  if (!encoding || req.method === 'HEAD') {
+    next();
+    return;
+  }
+
+  const originalSend = res.send.bind(res);
+  res.send = function patchedSend(body?: unknown): Response {
+    if (res.headersSent || res.getHeader('Content-Encoding')) {
+      return originalSend(body);
+    }
+
+    const contentType = String(res.getHeader('Content-Type') || '');
+    const buffer =
+      Buffer.isBuffer(body)
+        ? body
+        : typeof body === 'string'
+          ? Buffer.from(body, 'utf8')
+          : null;
+
+    if (!buffer || buffer.length < 1024 || !COMPRESSIBLE_CONTENT_TYPE.test(contentType)) {
+      return originalSend(body);
+    }
+
+    try {
+      const compressed =
+        encoding === 'br'
+          ? zlib.brotliCompressSync(buffer, {
+              params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 4 },
+            })
+          : zlib.gzipSync(buffer, { level: 6 });
+
+      res.setHeader('Content-Encoding', encoding);
+      res.setHeader('Vary', 'Accept-Encoding');
+      res.setHeader('Content-Length', String(compressed.length));
+      return originalSend(compressed);
+    } catch {
+      return originalSend(body);
+    }
+  };
+
+  next();
+}
+
+function mapVehicle(row: typeof vehicles.$inferSelect): Vehicle {
+  return {
+    id: row.id,
+    name: row.name,
+    category: row.category,
+    seats: row.seats,
+    luggageCapacity: row.luggageCapacity ?? null,
+    transmission: row.transmission ?? null,
+    doors: row.doors ?? null,
+    description: row.description ?? null,
+    features: Array.isArray(row.features) ? row.features : [],
+    mainPhoto: row.mainPhoto,
+    photos: Array.isArray(row.photos) && row.photos.length > 0 ? row.photos : [row.mainPhoto],
+    downtimeFee: Number(row.downtimeFee),
+    enabled: row.enabled,
+    sortOrder: row.sortOrder,
+  };
+}
+
+function mapPricing(row: typeof pricingSettings.$inferSelect): PricingSettings {
+  return {
+    id: row.id,
+    oneWayRatePerKm: Number(row.oneWayRatePerKm),
+    returnRatePerKm: Number(row.returnRatePerKm),
+    defaultDowntimeFee: Number(row.defaultDowntimeFee),
+    downtimePricingMode:
+      row.downtimePricingMode === 'per_idle_day' ? 'per_idle_day' : 'fixed',
+    valenciaHalfDayDurationHours: row.valenciaHalfDayDurationHours,
+    valenciaHalfDayPrice: Number(row.valenciaHalfDayPrice),
+    valenciaFullDayDurationHours: row.valenciaFullDayDurationHours,
+    valenciaFullDayPrice: Number(row.valenciaFullDayPrice),
+  };
+}
+
+function mapBookingRow(
+  b: typeof bookings.$inferSelect,
+  customer?: typeof customers.$inferSelect,
+  vehicle?: typeof vehicles.$inferSelect,
+  logs?: (typeof emailLogs.$inferSelect)[]
+) {
+  return {
+    id: b.id,
+    reference: b.reference,
+    customerId: b.customerId,
+    vehicleId: b.vehicleId,
+    tripType: b.tripType as TripType,
+    tourPackage: (b.tourPackage as TourPackage | null) ?? null,
+    departureLocation: b.departureLocation,
+    destination: b.destination,
+    intermediateStops: Array.isArray(b.intermediateStops) ? b.intermediateStops : [],
+    outboundDate: b.outboundDate,
+    outboundTime: b.outboundTime,
+    returnDate: b.returnDate ?? null,
+    returnTime: b.returnTime ?? null,
+    passengers: b.passengers,
+    luggageCount: b.luggageCount,
+    outboundDistanceKm: Number(b.outboundDistanceKm),
+    returnDistanceKm: Number(b.returnDistanceKm),
+    totalDistanceKm: Number(b.totalDistanceKm),
+    idleDays: b.idleDays,
+    ratePerKm: Number(b.ratePerKm),
+    basePrice: Number(b.basePrice),
+    downtimeCharge: Number(b.downtimeCharge),
+    downtimeOverride: b.downtimeOverride !== null ? Number(b.downtimeOverride) : null,
+    fixedTourPrice: b.fixedTourPrice !== null ? Number(b.fixedTourPrice) : null,
+    tourDurationHours: b.tourDurationHours ?? null,
+    totalAmount: Number(b.totalAmount),
+    currency: b.currency,
+    status: b.status,
+    comments: b.comments ?? null,
+    language: (b.language as Language) || 'en',
+    routePolyline: b.routePolyline ?? null,
+    createdAt: b.createdAt.toISOString(),
+    updatedAt: b.updatedAt.toISOString(),
+    customer: customer
+      ? {
+          id: customer.id,
+          fullName: customer.fullName,
+          email: customer.email,
+          phone: customer.phone,
+          companyName: customer.companyName ?? null,
+          preferredLanguage: (customer.preferredLanguage as Language) || 'en',
+        }
+      : undefined,
+    vehicle: vehicle ? mapVehicle(vehicle) : undefined,
+    emailLogs: logs?.map((l) => ({
+      id: l.id,
+      bookingId: l.bookingId,
+      quotationReference: l.quotationReference,
+      recipientEmail: l.recipientEmail,
+      subject: l.subject,
+      status: l.status,
+      errorMessage: l.errorMessage ?? null,
+      sentAt: l.sentAt.toISOString(),
+    })),
+  };
+}
+
+function buildSnapshotFromEntities(
+  b: typeof bookings.$inferSelect,
+  customer: typeof customers.$inferSelect,
+  vehicle: typeof vehicles.$inferSelect,
+  pricing: PricingSettings
+): QuotationSnapshot {
+  return {
+    reference: b.reference,
+    quotationDate: b.createdAt.toISOString().slice(0, 10),
+    tripType: b.tripType as TripType,
+    tourPackage: (b.tourPackage as TourPackage | null) ?? null,
+    tourDurationHours: b.tourDurationHours ?? null,
+    departureLocation: b.departureLocation,
+    destination: b.destination,
+    intermediateStops: Array.isArray(b.intermediateStops) ? b.intermediateStops : [],
+    outboundDate: b.outboundDate,
+    outboundTime: b.outboundTime,
+    returnDate: b.returnDate ?? null,
+    returnTime: b.returnTime ?? null,
+    passengers: b.passengers,
+    luggageCount: b.luggageCount,
+    vehicleName: vehicle.name,
+    vehicleCategory: vehicle.category,
+    vehicleSeats: vehicle.seats,
+    outboundDistanceKm: Number(b.outboundDistanceKm),
+    returnDistanceKm: Number(b.returnDistanceKm),
+    totalDistanceKm: Number(b.totalDistanceKm),
+    idleDays: b.idleDays,
+    ratePerKm: Number(b.ratePerKm),
+    basePrice: Number(b.basePrice),
+    downtimeCharge: Number(b.downtimeCharge),
+    downtimePricingMode: pricing.downtimePricingMode,
+    fixedTourPrice: b.fixedTourPrice !== null ? Number(b.fixedTourPrice) : null,
+    totalAmount: Number(b.totalAmount),
+    currency: b.currency,
+    customer: {
+      fullName: customer.fullName,
+      email: customer.email,
+      phone: customer.phone,
+      companyName: customer.companyName ?? null,
+    },
+    comments: b.comments ?? null,
+    language: (b.language as Language) || 'en',
+  };
+}
+
+async function resolveOwnerNotificationEmail(): Promise<string | null> {
+  const envEmail = process.env['OWNER_NOTIFICATION_EMAIL']?.trim().toLowerCase();
+  if (envEmail && z.string().email().safeParse(envEmail).success) {
+    return envEmail;
+  }
+  const [ownerRow] = await db
+    .select({ email: users.email })
+    .from(users)
+    .where(eq(users.role, 'owner'))
+    .limit(1);
+  return ownerRow?.email?.trim().toLowerCase() || null;
+}
+
+const createBookingSchema = z.object({
+  tripType: z.enum(['one_way', 'return', 'valencia_tour']),
+  tourPackage: z.enum(['half_day', 'full_day']).nullable().optional(),
+  departureLocation: z.string().trim().min(2).max(300),
+  destination: z.string().trim().max(300).optional(),
+  intermediateStops: z.array(z.string().trim().min(1).max(300)).max(8).optional().default([]),
+  outboundDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  outboundTime: z.string().regex(/^\d{2}:\d{2}$/),
+  returnDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
+  returnTime: z.string().regex(/^\d{2}:\d{2}$/).nullable().optional(),
+  passengers: z.number().int().min(1).max(200),
+  luggageCount: z.number().int().min(0).max(500).default(0),
+  vehicleId: z.number().int().positive(),
+  outboundDistanceKm: z.number().min(0).max(20000).default(0),
+  returnDistanceKm: z.number().min(0).max(20000).optional(),
+  routePolyline: z.string().max(100000).nullable().optional(),
+  language: z.enum(['en', 'fr', 'es']).default('en'),
+  customer: z.object({
+    fullName: z.string().trim().min(2).max(150),
+    email: z.string().trim().email().max(200),
+    phone: z.string().trim().min(6).max(50),
+    companyName: z.string().trim().max(150).nullable().optional(),
+  }),
+  comments: z.string().trim().max(2000).nullable().optional(),
+});
+
+const pricingUpdateSchema = z.object({
+  oneWayRatePerKm: z.number().min(0.1).max(100),
+  returnRatePerKm: z.number().min(0.1).max(100),
+  defaultDowntimeFee: z.number().min(0).max(50000),
+  downtimePricingMode: z.enum(['fixed', 'per_idle_day']),
+  valenciaHalfDayDurationHours: z.number().int().min(1).max(24),
+  valenciaHalfDayPrice: z.number().min(1).max(50000),
+  valenciaFullDayDurationHours: z.number().int().min(1).max(24),
+  valenciaFullDayPrice: z.number().min(1).max(50000),
+});
+
+const safeAssetUrlSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(500)
+  .refine(isSafeAssetUrl, { message: 'Image URL must be a valid relative path or https URL.' });
+
+const vehicleUpsertSchema = z.object({
+  name: z.string().trim().min(2).max(160),
+  category: z.string().trim().min(2).max(80),
+  seats: z.number().int().min(4).max(150),
+  luggageCapacity: z.number().int().min(0).max(300).nullable().optional(),
+  transmission: z.string().trim().max(40).nullable().optional(),
+  doors: z.number().int().min(1).max(6).nullable().optional(),
+  description: z.string().trim().max(1200).nullable().optional(),
+  features: z.array(z.string().trim().min(1).max(100)).max(24).default([]),
+  mainPhoto: safeAssetUrlSchema,
+  photos: z.array(safeAssetUrlSchema).max(20).default([]),
+  downtimeFee: z.number().min(0).max(50000).default(400),
+  enabled: z.boolean().default(true),
+  sortOrder: z.number().int().min(0).max(1000).optional(),
+});
+
+const bookingPatchSchema = z.object({
+  status: z
+    .enum(['new', 'pending', 'quotation_sent', 'confirmed', 'completed', 'cancelled'])
+    .optional(),
+  vehicleId: z.number().int().positive().optional(),
+  departureLocation: z.string().trim().min(2).max(300).optional(),
+  destination: z.string().trim().min(2).max(300).optional(),
+  outboundDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  outboundTime: z.string().regex(/^\d{2}:\d{2}$/).optional(),
+  returnDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
+  returnTime: z.string().regex(/^\d{2}:\d{2}$/).nullable().optional(),
+  passengers: z.number().int().min(1).max(200).optional(),
+  luggageCount: z.number().int().min(0).max(500).optional(),
+  outboundDistanceKm: z.number().min(0).max(20000).optional(),
+  returnDistanceKm: z.number().min(0).max(20000).optional(),
+  downtimeOverride: z.number().min(0).max(50000).nullable().optional(),
+  totalAmountOverride: z.number().min(0).max(500000).nullable().optional(),
+  comments: z.string().trim().max(2000).nullable().optional(),
+});
+
+const availabilityBlockSchema = z.object({
+  vehicleId: z.number().int().positive(),
+  startDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  endDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  reason: z.enum(['manual_block', 'maintenance']).default('manual_block'),
+  notes: z.string().trim().max(500).nullable().optional(),
+});
+
+async function startServer() {
+  const app = express();
+  app.disable('x-powered-by');
+  app.set('trust proxy', 1);
+
+  // Baseline security & performance response headers (iframe-safe)
+  app.use((_req, res, next) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+    res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=(self)');
+    res.setHeader('Cross-Origin-Opener-Policy', 'same-origin-allow-popups');
+    next();
+  });
+
+  app.use(compressionMiddleware);
+  app.use(express.json({ limit: '15mb' }));
+
+  const bookingRateLimit = createRateLimiter(15 * 60 * 1000, 20);
+  const emailRateLimit = createRateLimiter(15 * 60 * 1000, 15);
+
+  // Ensure uploads dir exists
+  if (!fs.existsSync(UPLOADS_DIR)) {
+    fs.mkdirSync(UPLOADS_DIR, { recursive: true });
+  }
+
+  // Technical SEO endpoints: robots.txt & sitemap.xml
+  app.get('/robots.txt', (req, res) => {
+    res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+    res.setHeader('Cache-Control', 'public, max-age=3600');
+    res.send(buildRobotsTxt(resolveSiteOrigin(req)));
+  });
+
+  app.get('/sitemap.xml', (req, res) => {
+    res.setHeader('Content-Type', 'application/xml; charset=utf-8');
+    res.setHeader('Cache-Control', 'public, max-age=3600');
+    res.send(buildSitemapXml(resolveSiteOrigin(req)));
+  });
+
+  // Transparent WebP content negotiation for fleet JPEGs & PNG logo (with original fallback)
+  app.use('/assets', (req, res, next) => {
+    if (
+      (req.method === 'GET' || req.method === 'HEAD') &&
+      String(req.headers['accept'] || '').includes('image/webp') &&
+      /\.(?:jpe?g|png)$/i.test(req.path)
+    ) {
+      const cleanRel = req.path.replace(/^\/+/, '').replace(/\.(?:jpe?g|png)$/i, '.webp');
+      const webpPath = path.resolve(PUBLIC_ASSETS_DIR, cleanRel);
+      if (webpPath.startsWith(PUBLIC_ASSETS_DIR + path.sep) && fs.existsSync(webpPath)) {
+        res.setHeader('Vary', 'Accept');
+        res.setHeader('Content-Type', 'image/webp');
+        res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+        res.sendFile(webpPath);
+        return;
+      }
+    }
+    next();
+  });
+
+  // Serve public assets with long-term browser caching
+  app.use(
+    '/assets',
+    express.static(PUBLIC_ASSETS_DIR, {
+      maxAge: '365d',
+      immutable: true,
+      etag: true,
+    })
+  );
+  app.use(
+    '/uploads',
+    express.static(UPLOADS_DIR, {
+      maxAge: '365d',
+      immutable: true,
+      etag: true,
+    })
+  );
+
+  // Lazy DB bootstrap middleware for API routes
+  app.use('/api', async (_req, res, next) => {
+    try {
+      await ensureDatabaseBootstrapped();
+      next();
+    } catch (err) {
+      console.error('Database bootstrap failed:', err);
+      res.status(503).json({ error: 'Database service temporarily unavailable.' });
+    }
+  });
+
+  // =========================================================================
+  // PUBLIC CUSTOMER API
+  // =========================================================================
+
+  app.get('/api/bootstrap', async (_req, res) => {
+    try {
+      const [pricingRow] = await db.select().from(pricingSettings).limit(1);
+      const vehicleRows = await db
+        .select()
+        .from(vehicles)
+        .where(eq(vehicles.enabled, true));
+      const blockRows = await db.select().from(vehicleAvailability);
+
+      res.setHeader('Cache-Control', 'public, max-age=30, stale-while-revalidate=120');
+      res.json({
+        pricing: mapPricing(pricingRow),
+        vehicles: vehicleRows
+          .map(mapVehicle)
+          .sort((a, b) => a.seats - b.seats || a.sortOrder - b.sortOrder),
+        availabilityBlocks: blockRows.map((b) => ({
+          id: b.id,
+          vehicleId: b.vehicleId,
+          startDate: b.startDate,
+          endDate: b.endDate,
+          reason: b.reason,
+          bookingId: b.bookingId ?? null,
+          notes: null,
+        })),
+      });
+    } catch (err) {
+      console.error('GET /api/bootstrap failed:', err);
+      res.status(500).json({ error: 'Failed to load fleet and pricing configuration.' });
+    }
+  });
+
+  app.post('/api/bookings', bookingRateLimit, async (req, res) => {
+    try {
+      const parsed = createBookingSchema.safeParse(req.body);
+      if (!parsed.success) {
+        res.status(400).json({
+          error: 'Invalid booking information.',
+          details: parsed.error.flatten().fieldErrors,
+        });
+        return;
+      }
+
+      const data = parsed.data;
+      if (data.tripType !== 'valencia_tour' && (!data.destination || data.destination.length < 2)) {
+        res.status(400).json({ error: 'Destination is required for point-to-point trips.' });
+        return;
+      }
+      if (data.tripType !== 'valencia_tour' && data.outboundDistanceKm <= 0) {
+        res.status(400).json({
+          error: 'Valid road driving distance calculated by Google Maps is required.',
+        });
+        return;
+      }
+      if (data.tripType === 'return') {
+        if (!data.returnDate) {
+          res.status(400).json({ error: 'Return date is required for return trips.' });
+          return;
+        }
+        if (data.returnDate < data.outboundDate) {
+          res.status(400).json({ error: 'Return date cannot be earlier than departure date.' });
+          return;
+        }
+      }
+
+      const [vehicle] = await db
+        .select()
+        .from(vehicles)
+        .where(and(eq(vehicles.id, data.vehicleId), eq(vehicles.enabled, true)))
+        .limit(1);
+
+      if (!vehicle) {
+        res.status(404).json({ error: 'Selected coach is not available.' });
+        return;
+      }
+      if (vehicle.seats < data.passengers) {
+        res.status(400).json({
+          error: `Selected coach has ${vehicle.seats} seats, which is fewer than ${data.passengers} passengers.`,
+        });
+        return;
+      }
+
+      // Prevent double booking against existing vehicle_availability blocks
+      const spanEnd =
+        data.tripType === 'return' && data.returnDate ? data.returnDate : data.outboundDate;
+      const existingBlocks = await db
+        .select()
+        .from(vehicleAvailability)
+        .where(eq(vehicleAvailability.vehicleId, vehicle.id));
+      const hasConflict = existingBlocks.some((blk) =>
+        hasDateRangeOverlap(data.outboundDate, spanEnd, blk.startDate, blk.endDate)
+      );
+      if (hasConflict) {
+        res.status(409).json({
+          error:
+            'This coach is already reserved or unavailable for the selected dates. Please choose another coach.',
+        });
+        return;
+      }
+
+      const [pricingRow] = await db.select().from(pricingSettings).limit(1);
+      const pricing = mapPricing(pricingRow);
+
+      const calc = calculateQuotationPrice({
+        tripType: data.tripType,
+        outboundDistanceKm: data.outboundDistanceKm,
+        returnDistanceKm:
+          data.tripType === 'return'
+            ? data.returnDistanceKm ?? data.outboundDistanceKm
+            : 0,
+        outboundDate: data.outboundDate,
+        returnDate: data.tripType === 'return' ? data.returnDate : null,
+        tourPackage: data.tripType === 'valencia_tour' ? data.tourPackage ?? 'half_day' : null,
+        pricing,
+        vehicleDowntimeFee: Number(vehicle.downtimeFee),
+      });
+
+      const normalizedEmail = data.customer.email.toLowerCase();
+      const [customer] = await db
+        .insert(customers)
+        .values({
+          fullName: data.customer.fullName,
+          email: normalizedEmail,
+          phone: data.customer.phone,
+          companyName: data.customer.companyName || null,
+          preferredLanguage: data.language,
+        })
+        .onConflictDoUpdate({
+          target: customers.email,
+          set: {
+            fullName: data.customer.fullName,
+            phone: data.customer.phone,
+            companyName: data.customer.companyName || null,
+            preferredLanguage: data.language,
+            updatedAt: new Date(),
+          },
+        })
+        .returning();
+
+      const reference = generateQuotationReference();
+      const destinationValue =
+        data.tripType === 'valencia_tour'
+          ? data.destination?.trim() || 'Valencia City Tour'
+          : data.destination || '';
+
+      const [booking] = await db
+        .insert(bookings)
+        .values({
+          reference,
+          customerId: customer.id,
+          vehicleId: vehicle.id,
+          tripType: data.tripType,
+          tourPackage: data.tripType === 'valencia_tour' ? data.tourPackage ?? 'half_day' : null,
+          departureLocation: data.departureLocation,
+          destination: destinationValue,
+          intermediateStops: data.intermediateStops,
+          outboundDate: data.outboundDate,
+          outboundTime: data.outboundTime,
+          returnDate: data.tripType === 'return' ? data.returnDate ?? null : null,
+          returnTime: data.tripType === 'return' ? data.returnTime ?? null : null,
+          passengers: data.passengers,
+          luggageCount: data.luggageCount,
+          outboundDistanceKm: calc.outboundDistanceKm.toFixed(2),
+          returnDistanceKm: calc.returnDistanceKm.toFixed(2),
+          totalDistanceKm: calc.totalDistanceKm.toFixed(2),
+          idleDays: calc.idleDays,
+          ratePerKm: calc.ratePerKm.toFixed(2),
+          basePrice: calc.basePrice.toFixed(2),
+          downtimeCharge: calc.downtimeCharge.toFixed(2),
+          downtimeOverride: null,
+          fixedTourPrice:
+            calc.fixedTourPrice !== null ? calc.fixedTourPrice.toFixed(2) : null,
+          tourDurationHours: calc.tourDurationHours,
+          totalAmount: calc.totalAmount.toFixed(2),
+          currency: 'EUR',
+          status: 'new',
+          comments: data.comments || null,
+          language: data.language,
+          routePolyline: data.routePolyline || null,
+        })
+        .returning();
+
+      const snapshot = buildSnapshotFromEntities(booking, customer, vehicle, pricing);
+
+      await db.insert(quotations).values({
+        bookingId: booking.id,
+        reference: booking.reference,
+        version: 1,
+        snapshot: snapshot as unknown as Record<string, unknown>,
+        totalAmount: calc.totalAmount.toFixed(2),
+        currency: 'EUR',
+        language: data.language,
+      });
+
+      // Automatically send the quotation PDF by email to both the customer and the owner
+      let emailDelivery: {
+        status: 'sent' | 'queued_no_smtp' | 'failed';
+        recipientEmail: string;
+        ownerCopyEmail: string | null;
+        message: string;
+      } | null = null;
+      let finalBooking = booking;
+
+      try {
+        const ownerCopyEmail = await resolveOwnerNotificationEmail();
+        const pdfBuffer = await generateQuotationPdfBuffer(snapshot);
+        const result = await sendQuotationEmail(customer.email, snapshot, pdfBuffer, {
+          ownerCopyEmail,
+        });
+
+        const loggedRecipients =
+          ownerCopyEmail && ownerCopyEmail !== customer.email.toLowerCase()
+            ? `${customer.email} (CC: ${ownerCopyEmail})`
+            : customer.email;
+
+        await db.insert(emailLogs).values({
+          bookingId: booking.id,
+          quotationReference: booking.reference,
+          recipientEmail: loggedRecipients,
+          subject: `AUTOCARES REHENE Quotation ${booking.reference}`,
+          status: result.status,
+          errorMessage: result.errorMessage ?? null,
+        });
+
+        if (result.status === 'sent' && booking.status === 'new') {
+          const [sentUpdated] = await db
+            .update(bookings)
+            .set({ status: 'quotation_sent', updatedAt: new Date() })
+            .where(eq(bookings.id, booking.id))
+            .returning();
+          if (sentUpdated) finalBooking = sentUpdated;
+        }
+
+        emailDelivery = {
+          status: result.status,
+          recipientEmail: customer.email,
+          ownerCopyEmail,
+          message:
+            result.errorMessage ||
+            (ownerCopyEmail
+              ? `Quotation sent to ${customer.email} and copied to ${ownerCopyEmail}.`
+              : `Quotation sent to ${customer.email}.`),
+        };
+      } catch (emailErr) {
+        console.error('Automatic quotation email dispatch failed:', emailErr);
+      }
+
+      res.status(201).json({
+        reference: finalBooking.reference,
+        booking: mapBookingRow(finalBooking, customer, vehicle),
+        quotation: snapshot,
+        emailDelivery,
+      });
+    } catch (err) {
+      console.error('POST /api/bookings failed:', err);
+      res.status(500).json({ error: 'Unable to save booking quotation. Please try again.' });
+    }
+  });
+
+  app.get('/api/quotations/:reference', async (req, res) => {
+    try {
+      const ref = req.params.reference.trim();
+      const [booking] = await db
+        .select()
+        .from(bookings)
+        .where(eq(bookings.reference, ref))
+        .limit(1);
+
+      if (!booking) {
+        res.status(404).json({ error: 'Quotation not found.' });
+        return;
+      }
+
+      const [customer] = await db
+        .select()
+        .from(customers)
+        .where(eq(customers.id, booking.customerId))
+        .limit(1);
+      const [vehicle] = await db
+        .select()
+        .from(vehicles)
+        .where(eq(vehicles.id, booking.vehicleId))
+        .limit(1);
+      const [pricingRow] = await db.select().from(pricingSettings).limit(1);
+
+      const snapshot = buildSnapshotFromEntities(
+        booking,
+        customer,
+        vehicle,
+        mapPricing(pricingRow)
+      );
+
+      res.json({
+        quotation: snapshot,
+        status: booking.status,
+      });
+    } catch (err) {
+      console.error('GET /api/quotations/:reference failed:', err);
+      res.status(500).json({ error: 'Failed to load quotation.' });
+    }
+  });
+
+  app.get('/api/quotations/:reference/pdf', async (req, res) => {
+    try {
+      const ref = req.params.reference.trim();
+      const [booking] = await db
+        .select()
+        .from(bookings)
+        .where(eq(bookings.reference, ref))
+        .limit(1);
+
+      if (!booking) {
+        res.status(404).json({ error: 'Quotation not found.' });
+        return;
+      }
+
+      const [customer] = await db
+        .select()
+        .from(customers)
+        .where(eq(customers.id, booking.customerId))
+        .limit(1);
+      const [vehicle] = await db
+        .select()
+        .from(vehicles)
+        .where(eq(vehicles.id, booking.vehicleId))
+        .limit(1);
+      const [pricingRow] = await db.select().from(pricingSettings).limit(1);
+
+      const snapshot = buildSnapshotFromEntities(
+        booking,
+        customer,
+        vehicle,
+        mapPricing(pricingRow)
+      );
+      const langParam = req.query['lang'];
+      if (langParam === 'en' || langParam === 'fr' || langParam === 'es') {
+        snapshot.language = langParam;
+      }
+
+      const pdfBuffer = await generateQuotationPdfBuffer(snapshot);
+      const disposition = req.query['download'] === '1' ? 'attachment' : 'inline';
+      const safeFileRef = ref.replace(/[^A-Za-z0-9_-]/g, '');
+
+      res.setHeader('Content-Type', 'application/pdf');
+      res.setHeader(
+        'Content-Disposition',
+        `${disposition}; filename="AUTOCARES-REHENE-${safeFileRef}.pdf"`
+      );
+      res.setHeader('Cache-Control', 'no-store');
+      res.send(pdfBuffer);
+    } catch (err) {
+      console.error('GET /api/quotations/:reference/pdf failed:', err);
+      res.status(500).json({ error: 'Failed to generate quotation PDF.' });
+    }
+  });
+
+  app.post('/api/quotations/:reference/email', emailRateLimit, async (req, res) => {
+    try {
+      const ref = req.params.reference.trim();
+      const [booking] = await db
+        .select()
+        .from(bookings)
+        .where(eq(bookings.reference, ref))
+        .limit(1);
+
+      if (!booking) {
+        res.status(404).json({ error: 'Quotation not found.' });
+        return;
+      }
+
+      const [customer] = await db
+        .select()
+        .from(customers)
+        .where(eq(customers.id, booking.customerId))
+        .limit(1);
+      const [vehicle] = await db
+        .select()
+        .from(vehicles)
+        .where(eq(vehicles.id, booking.vehicleId))
+        .limit(1);
+      const [pricingRow] = await db.select().from(pricingSettings).limit(1);
+
+      const snapshot = buildSnapshotFromEntities(
+        booking,
+        customer,
+        vehicle,
+        mapPricing(pricingRow)
+      );
+
+      const langOverride = req.body?.language;
+      if (langOverride === 'en' || langOverride === 'fr' || langOverride === 'es') {
+        snapshot.language = langOverride;
+      }
+
+      const recipient =
+        typeof req.body?.email === 'string' && z.string().email().safeParse(req.body.email).success
+          ? req.body.email.trim().toLowerCase()
+          : customer.email;
+
+      const ownerCopyEmail = await resolveOwnerNotificationEmail();
+      const pdfBuffer = await generateQuotationPdfBuffer(snapshot);
+      const result = await sendQuotationEmail(recipient, snapshot, pdfBuffer, {
+        ownerCopyEmail,
+      });
+
+      const loggedRecipients =
+        ownerCopyEmail && ownerCopyEmail !== recipient.toLowerCase()
+          ? `${recipient} (CC: ${ownerCopyEmail})`
+          : recipient;
+
+      await db.insert(emailLogs).values({
+        bookingId: booking.id,
+        quotationReference: booking.reference,
+        recipientEmail: loggedRecipients,
+        subject: `AUTOCARES REHENE Quotation ${booking.reference}`,
+        status: result.status,
+        errorMessage: result.errorMessage ?? null,
+      });
+
+      if (result.status === 'sent' && booking.status === 'new') {
+        await db
+          .update(bookings)
+          .set({ status: 'quotation_sent', updatedAt: new Date() })
+          .where(eq(bookings.id, booking.id));
+      }
+
+      res.json({
+        status: result.status,
+        recipientEmail: recipient,
+        ownerCopyEmail,
+        message:
+          result.errorMessage ||
+          (ownerCopyEmail && ownerCopyEmail !== recipient.toLowerCase()
+            ? `Quotation email sent to ${recipient} (and copied to ${ownerCopyEmail}).`
+            : 'Quotation email sent successfully.'),
+      });
+    } catch (err) {
+      console.error('POST /api/quotations/:reference/email failed:', err);
+      res.status(500).json({ error: 'Failed to process quotation email.' });
+    }
+  });
+
+  // =========================================================================
+  // OWNER AUTHENTICATION API
+  // =========================================================================
+
+  app.get('/api/auth/status', async (_req, res) => {
+    try {
+      const [{ value: ownerCount }] = await db
+        .select({ value: count() })
+        .from(users)
+        .where(eq(users.role, 'owner'));
+      res.json({
+        hasOwners: ownerCount > 0,
+        envConfigured: Boolean(
+          process.env['OWNER_INITIAL_EMAIL'] && process.env['OWNER_INITIAL_PASSWORD']
+        ),
+      });
+    } catch (err) {
+      console.error('GET /api/auth/status failed:', err);
+      res.status(500).json({ error: 'Failed to check auth status.' });
+    }
+  });
+
+  app.post('/api/auth/claim', async (req, res) => {
+    try {
+      const schema = z.object({
+        email: z.string().trim().email().max(200),
+        password: z.string().min(8).max(128),
+        name: z.string().trim().min(1).max(100).optional(),
+      });
+      const parsed = schema.safeParse(req.body);
+      if (!parsed.success) {
+        res.status(400).json({
+          error: 'Please enter a valid email and a password of at least 8 characters.',
+        });
+        return;
+      }
+
+      const [{ value: ownerCount }] = await db
+        .select({ value: count() })
+        .from(users)
+        .where(eq(users.role, 'owner'));
+
+      if (ownerCount > 0 || (process.env['OWNER_INITIAL_EMAIL'] && process.env['OWNER_INITIAL_PASSWORD'])) {
+        res.status(403).json({
+          error: 'An owner account is already configured. Please sign in instead.',
+        });
+        return;
+      }
+
+      const [created] = await db
+        .insert(users)
+        .values({
+          email: parsed.data.email.toLowerCase(),
+          name: parsed.data.name || 'Owner',
+          passwordHash: hashPassword(parsed.data.password),
+          role: 'owner',
+          mustChangePassword: false,
+        })
+        .returning();
+
+      const token = createOwnerToken({
+        userId: created.id,
+        email: created.email,
+        role: created.role,
+        mustChangePassword: created.mustChangePassword,
+        authMethod: 'password',
+      });
+
+      res.status(201).json({
+        token,
+        user: {
+          id: created.id,
+          email: created.email,
+          name: created.name,
+          mustChangePassword: created.mustChangePassword,
+        },
+      });
+    } catch (err) {
+      console.error('POST /api/auth/claim failed:', err);
+      res.status(500).json({ error: 'Failed to create initial owner account.' });
+    }
+  });
+
+  const loginFailures = new Map<string, { count: number; resetAt: number }>();
+  const LOGIN_WINDOW_MS = 15 * 60 * 1000;
+  const MAX_LOGIN_FAILURES = 15;
+
+  app.post('/api/auth/login', async (req, res) => {
+    try {
+      const clientIp = req.ip || req.socket.remoteAddress || 'unknown';
+      const now = Date.now();
+      const failureRecord = loginFailures.get(clientIp);
+      if (failureRecord && now < failureRecord.resetAt && failureRecord.count >= MAX_LOGIN_FAILURES) {
+        res.status(429).json({
+          error: 'Too many failed sign-in attempts. Please wait a few minutes and try again.',
+        });
+        return;
+      }
+
+      const schema = z.object({
+        email: z.string().trim().email(),
+        password: z.string().min(1).max(128),
+      });
+      const parsed = schema.safeParse(req.body);
+      if (!parsed.success) {
+        res.status(400).json({ error: 'Email and password are required.' });
+        return;
+      }
+
+      const email = parsed.data.email.toLowerCase();
+      const [user] = await db.select().from(users).where(eq(users.email, email)).limit(1);
+
+      if (
+        !user ||
+        user.role !== 'owner' ||
+        !user.passwordHash ||
+        !verifyPassword(parsed.data.password, user.passwordHash)
+      ) {
+        const nextCount =
+          failureRecord && now < failureRecord.resetAt ? failureRecord.count + 1 : 1;
+        loginFailures.set(clientIp, {
+          count: nextCount,
+          resetAt: failureRecord && now < failureRecord.resetAt ? failureRecord.resetAt : now + LOGIN_WINDOW_MS,
+        });
+        res.status(401).json({ error: 'Invalid email or password.' });
+        return;
+      }
+
+      loginFailures.delete(clientIp);
+
+      const token = createOwnerToken({
+        userId: user.id,
+        email: user.email,
+        role: user.role,
+        mustChangePassword: user.mustChangePassword,
+        authMethod: 'password',
+      });
+
+      res.json({
+        token,
+        user: {
+          id: user.id,
+          email: user.email,
+          name: user.name,
+          mustChangePassword: user.mustChangePassword,
+        },
+      });
+    } catch (err) {
+      console.error('POST /api/auth/login failed:', err);
+      res.status(500).json({ error: 'Authentication failed.' });
+    }
+  });
+
+  app.post(
+    '/api/auth/change-password',
+    requireOwnerAuth,
+    async (req: AuthenticatedRequest, res) => {
+      try {
+        const schema = z.object({
+          newPassword: z.string().min(8).max(128),
+        });
+        const parsed = schema.safeParse(req.body);
+        if (!parsed.success) {
+          res.status(400).json({ error: 'Password must be at least 8 characters long.' });
+          return;
+        }
+
+        const [updated] = await db
+          .update(users)
+          .set({
+            passwordHash: hashPassword(parsed.data.newPassword),
+            mustChangePassword: false,
+            updatedAt: new Date(),
+          })
+          .where(eq(users.id, req.owner!.userId))
+          .returning();
+
+        const token = createOwnerToken({
+          userId: updated.id,
+          email: updated.email,
+          role: updated.role,
+          mustChangePassword: false,
+          authMethod: 'password',
+        });
+
+        res.json({
+          token,
+          user: {
+            id: updated.id,
+            email: updated.email,
+            name: updated.name,
+            mustChangePassword: false,
+          },
+        });
+      } catch (err) {
+        console.error('POST /api/auth/change-password failed:', err);
+        res.status(500).json({ error: 'Failed to update password.' });
+      }
+    }
+  );
+
+  // =========================================================================
+  // PROTECTED OWNER DASHBOARD API
+  // =========================================================================
+
+  app.get('/api/owner/overview', requireOwnerAuth, async (_req, res) => {
+    try {
+      const allBookings = await db.select().from(bookings);
+      const allVehicles = await db.select().from(vehicles);
+      const vehicleMap: Record<number, string> = {};
+      for (const v of allVehicles) vehicleMap[v.id] = v.name;
+
+      let totalValue = 0;
+      let newRequests = 0;
+      let confirmed = 0;
+      let pending = 0;
+      let cancelled = 0;
+      const monthlyCounts: Record<string, { month: string; count: number; value: number }> = {};
+      const busCounts: Record<number, { vehicleId: number; name: string; count: number; value: number }> = {};
+
+      for (const b of allBookings) {
+        const amt = Number(b.totalAmount);
+        if (b.status !== 'cancelled') totalValue += amt;
+        if (b.status === 'new') newRequests++;
+        if (b.status === 'confirmed' || b.status === 'completed') confirmed++;
+        if (b.status === 'pending' || b.status === 'quotation_sent') pending++;
+        if (b.status === 'cancelled') cancelled++;
+
+        const monthKey = b.outboundDate.slice(0, 7);
+        if (!monthlyCounts[monthKey]) {
+          monthlyCounts[monthKey] = { month: monthKey, count: 0, value: 0 };
+        }
+        monthlyCounts[monthKey].count += 1;
+        if (b.status !== 'cancelled') monthlyCounts[monthKey].value += amt;
+
+        if (!busCounts[b.vehicleId]) {
+          busCounts[b.vehicleId] = {
+            vehicleId: b.vehicleId,
+            name: vehicleMap[b.vehicleId] || `Vehicle #${b.vehicleId}`,
+            count: 0,
+            value: 0,
+          };
+        }
+        busCounts[b.vehicleId].count += 1;
+        if (b.status !== 'cancelled') busCounts[b.vehicleId].value += amt;
+      }
+
+      res.json({
+        totalBookings: allBookings.length,
+        newRequests,
+        confirmed,
+        pending,
+        cancelled,
+        totalQuotationValue: Math.round(totalValue * 100) / 100,
+        monthlyStats: Object.values(monthlyCounts).sort((a, b) => a.month.localeCompare(b.month)),
+        topBuses: Object.values(busCounts)
+          .sort((a, b) => b.count - a.count)
+          .slice(0, 6),
+      });
+    } catch (err) {
+      console.error('GET /api/owner/overview failed:', err);
+      res.status(500).json({ error: 'Failed to load dashboard overview.' });
+    }
+  });
+
+  app.get('/api/owner/bookings', requireOwnerAuth, async (_req, res) => {
+    try {
+      const allBookings = await db
+        .select()
+        .from(bookings)
+        .orderBy(desc(bookings.createdAt));
+      const allCustomers = await db.select().from(customers);
+      const allVehicles = await db.select().from(vehicles);
+      const allLogs = await db.select().from(emailLogs).orderBy(desc(emailLogs.sentAt));
+
+      const custMap: Record<number, typeof customers.$inferSelect> = {};
+      for (const c of allCustomers) custMap[c.id] = c;
+      const vehMap: Record<number, typeof vehicles.$inferSelect> = {};
+      for (const v of allVehicles) vehMap[v.id] = v;
+      const logMap: Record<number, (typeof emailLogs.$inferSelect)[]> = {};
+      for (const l of allLogs) {
+        if (!logMap[l.bookingId]) logMap[l.bookingId] = [];
+        logMap[l.bookingId].push(l);
+      }
+
+      res.json({
+        bookings: allBookings.map((b) =>
+          mapBookingRow(b, custMap[b.customerId], vehMap[b.vehicleId], logMap[b.id] || [])
+        ),
+      });
+    } catch (err) {
+      console.error('GET /api/owner/bookings failed:', err);
+      res.status(500).json({ error: 'Failed to load bookings.' });
+    }
+  });
+
+  app.patch('/api/owner/bookings/:id', requireOwnerAuth, async (req, res) => {
+    try {
+      const id = Number(req.params.id);
+      if (!Number.isInteger(id) || id <= 0) {
+        res.status(400).json({ error: 'Invalid booking ID.' });
+        return;
+      }
+      const parsed = bookingPatchSchema.safeParse(req.body);
+      if (!parsed.success) {
+        res.status(400).json({
+          error: 'Invalid booking update payload.',
+          details: parsed.error.flatten().fieldErrors,
+        });
+        return;
+      }
+
+      const [existing] = await db.select().from(bookings).where(eq(bookings.id, id)).limit(1);
+      if (!existing) {
+        res.status(404).json({ error: 'Booking not found.' });
+        return;
+      }
+
+      const patch = parsed.data;
+      const nextVehicleId = patch.vehicleId ?? existing.vehicleId;
+      const [vehicle] = await db
+        .select()
+        .from(vehicles)
+        .where(eq(vehicles.id, nextVehicleId))
+        .limit(1);
+      if (!vehicle) {
+        res.status(404).json({ error: 'Selected vehicle not found.' });
+        return;
+      }
+
+      const [pricingRow] = await db.select().from(pricingSettings).limit(1);
+      const pricing = mapPricing(pricingRow);
+
+      const nextOutboundDate = patch.outboundDate ?? existing.outboundDate;
+      const nextReturnDate =
+        patch.returnDate !== undefined ? patch.returnDate : existing.returnDate;
+      const nextOutboundKm =
+        patch.outboundDistanceKm !== undefined
+          ? patch.outboundDistanceKm
+          : Number(existing.outboundDistanceKm);
+      const nextReturnKm =
+        patch.returnDistanceKm !== undefined
+          ? patch.returnDistanceKm
+          : Number(existing.returnDistanceKm);
+      const nextDowntimeOverride =
+        patch.downtimeOverride !== undefined
+          ? patch.downtimeOverride
+          : existing.downtimeOverride !== null
+            ? Number(existing.downtimeOverride)
+            : null;
+      const nextStatus = patch.status ?? existing.status;
+
+      // Double-booking prevention when confirming a booking
+      if (nextStatus === 'confirmed') {
+        const spanEnd =
+          existing.tripType === 'return' && nextReturnDate ? nextReturnDate : nextOutboundDate;
+        const blocks = await db
+          .select()
+          .from(vehicleAvailability)
+          .where(eq(vehicleAvailability.vehicleId, vehicle.id));
+        const conflicting = blocks.some(
+          (blk) =>
+            blk.bookingId !== existing.id &&
+            hasDateRangeOverlap(nextOutboundDate, spanEnd, blk.startDate, blk.endDate)
+        );
+        if (conflicting) {
+          res.status(409).json({
+            error:
+              'Cannot confirm: this vehicle already has a confirmed booking or block on overlapping dates.',
+          });
+          return;
+        }
+      }
+
+      const calc = calculateQuotationPrice({
+        tripType: existing.tripType as TripType,
+        outboundDistanceKm: nextOutboundKm,
+        returnDistanceKm: nextReturnKm,
+        outboundDate: nextOutboundDate,
+        returnDate: nextReturnDate,
+        tourPackage: (existing.tourPackage as TourPackage | null) ?? null,
+        pricing,
+        vehicleDowntimeFee: Number(vehicle.downtimeFee),
+        downtimeOverride: nextDowntimeOverride,
+      });
+
+      const finalTotal =
+        patch.totalAmountOverride !== undefined && patch.totalAmountOverride !== null
+          ? patch.totalAmountOverride
+          : calc.totalAmount;
+
+      const [updated] = await db
+        .update(bookings)
+        .set({
+          status: nextStatus,
+          vehicleId: nextVehicleId,
+          departureLocation: patch.departureLocation ?? existing.departureLocation,
+          destination: patch.destination ?? existing.destination,
+          outboundDate: nextOutboundDate,
+          outboundTime: patch.outboundTime ?? existing.outboundTime,
+          returnDate: nextReturnDate,
+          returnTime: patch.returnTime !== undefined ? patch.returnTime : existing.returnTime,
+          passengers: patch.passengers ?? existing.passengers,
+          luggageCount: patch.luggageCount ?? existing.luggageCount,
+          outboundDistanceKm: calc.outboundDistanceKm.toFixed(2),
+          returnDistanceKm: calc.returnDistanceKm.toFixed(2),
+          totalDistanceKm: calc.totalDistanceKm.toFixed(2),
+          idleDays: calc.idleDays,
+          ratePerKm: calc.ratePerKm.toFixed(2),
+          basePrice: calc.basePrice.toFixed(2),
+          downtimeCharge: calc.downtimeCharge.toFixed(2),
+          downtimeOverride:
+            nextDowntimeOverride !== null ? nextDowntimeOverride.toFixed(2) : null,
+          totalAmount: finalTotal.toFixed(2),
+          comments: patch.comments !== undefined ? patch.comments : existing.comments,
+          updatedAt: new Date(),
+        })
+        .where(eq(bookings.id, id))
+        .returning();
+
+      // Sync vehicle_availability block for confirmed bookings across full multi-day span
+      await db.delete(vehicleAvailability).where(eq(vehicleAvailability.bookingId, id));
+      if (nextStatus === 'confirmed') {
+        const spanEnd =
+          updated.tripType === 'return' && updated.returnDate
+            ? updated.returnDate
+            : updated.outboundDate;
+        await db.insert(vehicleAvailability).values({
+          vehicleId: updated.vehicleId,
+          startDate: updated.outboundDate,
+          endDate: spanEnd,
+          reason: 'booking',
+          bookingId: updated.id,
+          notes: `Confirmed booking ${updated.reference}`,
+        });
+      }
+
+      const [customer] = await db
+        .select()
+        .from(customers)
+        .where(eq(customers.id, updated.customerId))
+        .limit(1);
+
+      const snapshot = buildSnapshotFromEntities(updated, customer, vehicle, pricing);
+      await db
+        .update(quotations)
+        .set({
+          snapshot: snapshot as unknown as Record<string, unknown>,
+          totalAmount: finalTotal.toFixed(2),
+          updatedAt: new Date(),
+        })
+        .where(eq(quotations.bookingId, updated.id));
+
+      res.json({ booking: mapBookingRow(updated, customer, vehicle) });
+    } catch (err) {
+      console.error('PATCH /api/owner/bookings/:id failed:', err);
+      res.status(500).json({ error: 'Failed to update booking.' });
+    }
+  });
+
+  app.delete('/api/owner/bookings/:id', requireOwnerAuth, async (req, res) => {
+    try {
+      const id = Number(req.params.id);
+      if (!Number.isInteger(id) || id <= 0) {
+        res.status(400).json({ error: 'Invalid booking ID.' });
+        return;
+      }
+      await db.delete(bookings).where(eq(bookings.id, id));
+      res.json({ deleted: true });
+    } catch (err) {
+      console.error('DELETE /api/owner/bookings/:id failed:', err);
+      res.status(500).json({ error: 'Failed to delete booking.' });
+    }
+  });
+
+  // Pricing management
+  app.get('/api/owner/pricing', requireOwnerAuth, async (_req, res) => {
+    try {
+      const [row] = await db.select().from(pricingSettings).limit(1);
+      res.json({ pricing: mapPricing(row) });
+    } catch (err) {
+      console.error('GET /api/owner/pricing failed:', err);
+      res.status(500).json({ error: 'Failed to load pricing settings.' });
+    }
+  });
+
+  app.put('/api/owner/pricing', requireOwnerAuth, async (req, res) => {
+    try {
+      const parsed = pricingUpdateSchema.safeParse(req.body);
+      if (!parsed.success) {
+        res.status(400).json({
+          error: 'Invalid pricing values.',
+          details: parsed.error.flatten().fieldErrors,
+        });
+        return;
+      }
+      const d = parsed.data;
+      const [existing] = await db.select().from(pricingSettings).limit(1);
+      const [updated] = await db
+        .update(pricingSettings)
+        .set({
+          oneWayRatePerKm: d.oneWayRatePerKm.toFixed(2),
+          returnRatePerKm: d.returnRatePerKm.toFixed(2),
+          defaultDowntimeFee: d.defaultDowntimeFee.toFixed(2),
+          downtimePricingMode: d.downtimePricingMode as DowntimePricingMode,
+          valenciaHalfDayDurationHours: d.valenciaHalfDayDurationHours,
+          valenciaHalfDayPrice: d.valenciaHalfDayPrice.toFixed(2),
+          valenciaFullDayDurationHours: d.valenciaFullDayDurationHours,
+          valenciaFullDayPrice: d.valenciaFullDayPrice.toFixed(2),
+          updatedAt: new Date(),
+        })
+        .where(eq(pricingSettings.id, existing.id))
+        .returning();
+
+      res.json({ pricing: mapPricing(updated) });
+    } catch (err) {
+      console.error('PUT /api/owner/pricing failed:', err);
+      res.status(500).json({ error: 'Failed to update pricing settings.' });
+    }
+  });
+
+  // Fleet management
+  app.get('/api/owner/vehicles', requireOwnerAuth, async (_req, res) => {
+    try {
+      const rows = await db.select().from(vehicles);
+      res.json({
+        vehicles: rows
+          .map(mapVehicle)
+          .sort((a, b) => a.seats - b.seats || a.sortOrder - b.sortOrder),
+      });
+    } catch (err) {
+      console.error('GET /api/owner/vehicles failed:', err);
+      res.status(500).json({ error: 'Failed to load fleet.' });
+    }
+  });
+
+  app.post('/api/owner/vehicles', requireOwnerAuth, async (req, res) => {
+    try {
+      const parsed = vehicleUpsertSchema.safeParse(req.body);
+      if (!parsed.success) {
+        res.status(400).json({
+          error: 'Invalid vehicle details.',
+          details: parsed.error.flatten().fieldErrors,
+        });
+        return;
+      }
+      const d = parsed.data;
+      const photosList = d.photos.length > 0 ? d.photos : [d.mainPhoto];
+      if (!photosList.includes(d.mainPhoto)) photosList.unshift(d.mainPhoto);
+
+      const [created] = await db
+        .insert(vehicles)
+        .values({
+          name: d.name,
+          category: d.category,
+          seats: d.seats,
+          luggageCapacity: d.luggageCapacity ?? null,
+          transmission: d.transmission ?? null,
+          doors: d.doors ?? null,
+          description: d.description ?? null,
+          features: d.features,
+          mainPhoto: d.mainPhoto,
+          photos: photosList,
+          downtimeFee: d.downtimeFee.toFixed(2),
+          enabled: d.enabled,
+          sortOrder: d.sortOrder ?? 10,
+        })
+        .returning();
+
+      res.status(201).json({ vehicle: mapVehicle(created) });
+    } catch (err) {
+      console.error('POST /api/owner/vehicles failed:', err);
+      res.status(500).json({ error: 'Failed to add vehicle.' });
+    }
+  });
+
+  app.patch('/api/owner/vehicles/:id', requireOwnerAuth, async (req, res) => {
+    try {
+      const id = Number(req.params.id);
+      if (!Number.isInteger(id) || id <= 0) {
+        res.status(400).json({ error: 'Invalid vehicle ID.' });
+        return;
+      }
+      const parsed = vehicleUpsertSchema.partial().safeParse(req.body);
+      if (!parsed.success) {
+        res.status(400).json({
+          error: 'Invalid vehicle update.',
+          details: parsed.error.flatten().fieldErrors,
+        });
+        return;
+      }
+      const [existing] = await db.select().from(vehicles).where(eq(vehicles.id, id)).limit(1);
+      if (!existing) {
+        res.status(404).json({ error: 'Vehicle not found.' });
+        return;
+      }
+
+      const d = parsed.data;
+      const nextMainPhoto = d.mainPhoto ?? existing.mainPhoto;
+      let nextPhotos = d.photos ?? (Array.isArray(existing.photos) ? existing.photos : [nextMainPhoto]);
+      if (!nextPhotos.includes(nextMainPhoto)) {
+        nextPhotos = [nextMainPhoto, ...nextPhotos];
+      }
+
+      const [updated] = await db
+        .update(vehicles)
+        .set({
+          name: d.name ?? existing.name,
+          category: d.category ?? existing.category,
+          seats: d.seats ?? existing.seats,
+          luggageCapacity:
+            d.luggageCapacity !== undefined ? d.luggageCapacity : existing.luggageCapacity,
+          transmission: d.transmission !== undefined ? d.transmission : existing.transmission,
+          doors: d.doors !== undefined ? d.doors : existing.doors,
+          description: d.description !== undefined ? d.description : existing.description,
+          features: d.features ?? existing.features,
+          mainPhoto: nextMainPhoto,
+          photos: nextPhotos,
+          downtimeFee:
+            d.downtimeFee !== undefined ? d.downtimeFee.toFixed(2) : existing.downtimeFee,
+          enabled: d.enabled !== undefined ? d.enabled : existing.enabled,
+          sortOrder: d.sortOrder !== undefined ? d.sortOrder : existing.sortOrder,
+          updatedAt: new Date(),
+        })
+        .where(eq(vehicles.id, id))
+        .returning();
+
+      res.json({ vehicle: mapVehicle(updated) });
+    } catch (err) {
+      console.error('PATCH /api/owner/vehicles/:id failed:', err);
+      res.status(500).json({ error: 'Failed to update vehicle.' });
+    }
+  });
+
+  app.delete('/api/owner/vehicles/:id', requireOwnerAuth, async (req, res) => {
+    try {
+      const id = Number(req.params.id);
+      if (!Number.isInteger(id) || id <= 0) {
+        res.status(400).json({ error: 'Invalid vehicle ID.' });
+        return;
+      }
+      const related = await db
+        .select({ value: count() })
+        .from(bookings)
+        .where(eq(bookings.vehicleId, id));
+      if (related[0].value > 0) {
+        // Disable instead of breaking historical booking FK references
+        await db
+          .update(vehicles)
+          .set({ enabled: false, updatedAt: new Date() })
+          .where(eq(vehicles.id, id));
+        res.json({
+          deleted: false,
+          disabled: true,
+          message:
+            'Vehicle has existing booking history and has been disabled from customer booking.',
+        });
+        return;
+      }
+      await db.delete(vehicles).where(eq(vehicles.id, id));
+      res.json({ deleted: true });
+    } catch (err) {
+      console.error('DELETE /api/owner/vehicles/:id failed:', err);
+      res.status(500).json({ error: 'Failed to delete vehicle.' });
+    }
+  });
+
+  // Secure image upload for vehicle photographs
+  app.post('/api/owner/uploads', requireOwnerAuth, async (req, res) => {
+    try {
+      const dataUrl = req.body?.dataUrl;
+      if (typeof dataUrl !== 'string') {
+        res.status(400).json({ error: 'Image dataUrl is required.' });
+        return;
+      }
+      const match = dataUrl.match(/^data:(image\/(?:jpeg|jpg|png|webp|avif));base64,([A-Za-z0-9+/=]+)$/);
+      if (!match) {
+        res.status(400).json({
+          error: 'Unsupported image format. Please upload JPG, PNG, WEBP, or AVIF.',
+        });
+        return;
+      }
+      const mime = match[1];
+      const buf = Buffer.from(match[2], 'base64');
+      if (buf.length > 6 * 1024 * 1024) {
+        res.status(400).json({ error: 'Image must be smaller than 6 MB.' });
+        return;
+      }
+      const extMap: Record<string, string> = {
+        'image/jpeg': 'jpg',
+        'image/jpg': 'jpg',
+        'image/png': 'png',
+        'image/webp': 'webp',
+        'image/avif': 'avif',
+      };
+      const filename = `coach-${crypto.randomUUID()}.${extMap[mime] || 'jpg'}`;
+      const targetPath = path.resolve(UPLOADS_DIR, filename);
+      if (!targetPath.startsWith(UPLOADS_DIR + path.sep)) {
+        res.status(400).json({ error: 'Invalid upload path.' });
+        return;
+      }
+      fs.writeFileSync(targetPath, buf);
+      res.status(201).json({ url: `/uploads/${filename}` });
+    } catch (err) {
+      console.error('POST /api/owner/uploads failed:', err);
+      res.status(500).json({ error: 'Failed to upload image.' });
+    }
+  });
+
+  // Availability Calendar management
+  app.get('/api/owner/availability', requireOwnerAuth, async (_req, res) => {
+    try {
+      const blocks = await db.select().from(vehicleAvailability);
+      const activeBookings = await db
+        .select()
+        .from(bookings)
+        .where(ne(bookings.status, 'cancelled'));
+      const allCustomers = await db.select().from(customers);
+      const allVehicles = await db.select().from(vehicles);
+      const custMap: Record<number, typeof customers.$inferSelect> = {};
+      for (const c of allCustomers) custMap[c.id] = c;
+      const vehMap: Record<number, typeof vehicles.$inferSelect> = {};
+      for (const v of allVehicles) vehMap[v.id] = v;
+
+      res.json({
+        blocks: blocks.map((b) => ({
+          id: b.id,
+          vehicleId: b.vehicleId,
+          startDate: b.startDate,
+          endDate: b.endDate,
+          reason: b.reason,
+          bookingId: b.bookingId ?? null,
+          notes: b.notes ?? null,
+        })),
+        bookings: activeBookings.map((b) =>
+          mapBookingRow(b, custMap[b.customerId], vehMap[b.vehicleId])
+        ),
+      });
+    } catch (err) {
+      console.error('GET /api/owner/availability failed:', err);
+      res.status(500).json({ error: 'Failed to load availability calendar.' });
+    }
+  });
+
+  app.post('/api/owner/availability', requireOwnerAuth, async (req, res) => {
+    try {
+      const parsed = availabilityBlockSchema.safeParse(req.body);
+      if (!parsed.success) {
+        res.status(400).json({ error: 'Invalid availability block parameters.' });
+        return;
+      }
+      const d = parsed.data;
+      if (d.endDate < d.startDate) {
+        res.status(400).json({ error: 'End date must be on or after start date.' });
+        return;
+      }
+
+      const [created] = await db
+        .insert(vehicleAvailability)
+        .values({
+          vehicleId: d.vehicleId,
+          startDate: d.startDate,
+          endDate: d.endDate,
+          reason: d.reason,
+          bookingId: null,
+          notes: d.notes || null,
+        })
+        .returning();
+
+      res.status(201).json({ block: created });
+    } catch (err) {
+      console.error('POST /api/owner/availability failed:', err);
+      res.status(500).json({ error: 'Failed to create availability block.' });
+    }
+  });
+
+  app.delete('/api/owner/availability/:id', requireOwnerAuth, async (req, res) => {
+    try {
+      const id = Number(req.params.id);
+      if (!Number.isInteger(id) || id <= 0) {
+        res.status(400).json({ error: 'Invalid block ID.' });
+        return;
+      }
+      await db.delete(vehicleAvailability).where(eq(vehicleAvailability.id, id));
+      res.json({ deleted: true });
+    } catch (err) {
+      console.error('DELETE /api/owner/availability/:id failed:', err);
+      res.status(500).json({ error: 'Failed to remove availability block.' });
+    }
+  });
+
+  // =========================================================================
+  // VITE DEV / PROD STATIC SERVING
+  // =========================================================================
+
+  if (process.env['NODE_ENV'] !== 'production') {
+    const vite = await createViteServer({
+      server: { middlewareMode: true },
+      appType: 'spa',
+    });
+    app.use(vite.middlewares);
+  } else {
+    const distDir = path.resolve(process.cwd(), 'dist');
+    app.use(
+      '/assets',
+      express.static(path.join(distDir, 'assets'), {
+        maxAge: '365d',
+        immutable: true,
+        etag: true,
+      })
+    );
+    app.use(
+      express.static(distDir, {
+        maxAge: '1h',
+        etag: true,
+      })
+    );
+    app.get('*', (_req, res) => {
+      res.setHeader('Cache-Control', 'no-cache');
+      res.sendFile(path.join(distDir, 'index.html'));
+    });
+  }
+
+  app.listen(PORT, '0.0.0.0', () => {
+    console.log(`AUTOCARES REHENE platform listening on http://0.0.0.0:${PORT}`);
+  });
+}
+
+startServer().catch((err) => {
+  console.error('Fatal server startup error:', err);
+  process.exit(1);
+});

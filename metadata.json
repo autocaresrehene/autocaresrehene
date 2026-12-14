@@ -1,0 +1,6 @@
+{
+  "name": "AUTOCARES REHENE",
+  "description": "Premium European bus and coach rental booking platform with real-time route distance pricing, automated PDF quotations, and an owner fleet management dashboard.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

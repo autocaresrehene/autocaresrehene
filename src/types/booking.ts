@@ -1,0 +1,154 @@
+export type Language = 'en' | 'fr' | 'es';
+
+export type TripType = 'one_way' | 'return' | 'valencia_tour';
+
+export type TourPackage = 'half_day' | 'full_day';
+
+export type DowntimePricingMode = 'fixed' | 'per_idle_day';
+
+export type BookingStatus =
+  | 'new'
+  | 'pending'
+  | 'quotation_sent'
+  | 'confirmed'
+  | 'completed'
+  | 'cancelled';
+
+export interface Vehicle {
+  id: number;
+  name: string;
+  category: string;
+  seats: number;
+  luggageCapacity: number | null;
+  transmission: string | null;
+  doors: number | null;
+  description: string | null;
+  features: string[];
+  mainPhoto: string;
+  photos: string[];
+  downtimeFee: number;
+  enabled: boolean;
+  sortOrder: number;
+}
+
+export interface PricingSettings {
+  id: number;
+  oneWayRatePerKm: number;
+  returnRatePerKm: number;
+  defaultDowntimeFee: number;
+  downtimePricingMode: DowntimePricingMode;
+  valenciaHalfDayDurationHours: number;
+  valenciaHalfDayPrice: number;
+  valenciaFullDayDurationHours: number;
+  valenciaFullDayPrice: number;
+}
+
+export interface AvailabilityBlock {
+  id: number;
+  vehicleId: number;
+  startDate: string;
+  endDate: string;
+  reason: 'manual_block' | 'maintenance' | 'booking';
+  bookingId: number | null;
+  notes: string | null;
+}
+
+export interface CustomerInfo {
+  id?: number;
+  fullName: string;
+  email: string;
+  phone: string;
+  companyName?: string | null;
+  preferredLanguage?: Language;
+}
+
+export interface QuotationSnapshot {
+  reference: string;
+  quotationDate: string;
+  tripType: TripType;
+  tourPackage: TourPackage | null;
+  tourDurationHours: number | null;
+  departureLocation: string;
+  destination: string;
+  intermediateStops: string[];
+  outboundDate: string;
+  outboundTime: string;
+  returnDate: string | null;
+  returnTime: string | null;
+  passengers: number;
+  luggageCount: number;
+  vehicleName: string;
+  vehicleCategory: string;
+  vehicleSeats: number;
+  outboundDistanceKm: number;
+  returnDistanceKm: number;
+  totalDistanceKm: number;
+  idleDays: number;
+  ratePerKm: number;
+  basePrice: number;
+  downtimeCharge: number;
+  downtimePricingMode: DowntimePricingMode;
+  fixedTourPrice: number | null;
+  totalAmount: number;
+  currency: string;
+  customer: CustomerInfo;
+  comments: string | null;
+  language: Language;
+}
+
+export interface BookingRecord {
+  id: number;
+  reference: string;
+  customerId: number;
+  vehicleId: number;
+  tripType: TripType;
+  tourPackage: TourPackage | null;
+  departureLocation: string;
+  destination: string;
+  intermediateStops: string[];
+  outboundDate: string;
+  outboundTime: string;
+  returnDate: string | null;
+  returnTime: string | null;
+  passengers: number;
+  luggageCount: number;
+  outboundDistanceKm: number;
+  returnDistanceKm: number;
+  totalDistanceKm: number;
+  idleDays: number;
+  ratePerKm: number;
+  basePrice: number;
+  downtimeCharge: number;
+  downtimeOverride: number | null;
+  fixedTourPrice: number | null;
+  tourDurationHours: number | null;
+  totalAmount: number;
+  currency: string;
+  status: BookingStatus;
+  comments: string | null;
+  language: Language;
+  routePolyline: string | null;
+  createdAt: string;
+  updatedAt: string;
+  customer?: CustomerInfo;
+  vehicle?: Vehicle;
+  emailLogs?: EmailLogRecord[];
+}
+
+export interface EmailLogRecord {
+  id: number;
+  bookingId: number;
+  quotationReference: string;
+  recipientEmail: string;
+  subject: string;
+  status: 'sent' | 'queued_no_smtp' | 'failed';
+  errorMessage: string | null;
+  sentAt: string;
+}
+
+export interface RouteEndpoint {
+  address: string;
+  placeId?: string;
+  lat?: number;
+  lng?: number;
+}

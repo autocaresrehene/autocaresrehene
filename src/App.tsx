@@ -1,0 +1,358 @@
+import React, { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { APIProvider } from '@vis.gl/react-google-maps';
+import { AlertTriangle, Loader2, RefreshCw } from 'lucide-react';
+import { BookingEngine } from './components/booking/BookingEngine';
+import { CustomerHeader } from './components/layout/CustomerHeader';
+import { MinimalFooter } from './components/layout/MinimalFooter';
+import type { OwnerAuthSession } from './components/owner/OwnerAuthScreen';
+import { detectInitialLanguage, translations } from './i18n/translations';
+import type {
+  AvailabilityBlock,
+  Language,
+  PricingSettings,
+  Vehicle,
+} from './types/booking';
+import { buildSeoMetadata, buildStructuredDataGraph } from './utils/seo';
+
+// Code-split heavy secondary views so homepage visitors never download Owner Portal or PDF.js upfront
+const OwnerDashboard = React.lazy(() =>
+  import('./components/owner/OwnerDashboard').then((m) => ({ default: m.OwnerDashboard }))
+);
+const QuotationResultsView = React.lazy(() =>
+  import('./components/quotation/QuotationResultsView').then((m) => ({
+    default: m.QuotationResultsView,
+  }))
+);
+
+type AppRoute =
+  | { view: 'booking' }
+  | { view: 'quotation'; reference: string }
+  | { view: 'owner' };
+
+function parseRoute(pathname: string): AppRoute {
+  const clean = pathname.replace(/\/+$/, '') || '/';
+  if (clean === '/owner' || clean.startsWith('/owner/')) {
+    return { view: 'owner' };
+  }
+  const quoteMatch = clean.match(/^\/quotation\/([^/]+)$/);
+  if (quoteMatch) {
+    return { view: 'quotation', reference: decodeURIComponent(quoteMatch[1]) };
+  }
+  return { view: 'booking' };
+}
+
+interface BootstrapState {
+  pricing: PricingSettings;
+  vehicles: Vehicle[];
+  availabilityBlocks: AvailabilityBlock[];
+}
+
+function upsertMeta(attr: 'name' | 'property', key: string, value: string) {
+  let el = document.querySelector<HTMLMetaElement>(`meta[${attr}="${key}"]`);
+  if (!el) {
+    el = document.createElement('meta');
+    el.setAttribute(attr, key);
+    document.head.appendChild(el);
+  }
+  el.setAttribute('content', value);
+}
+
+export default function App() {
+  const [route, setRoute] = useState<AppRoute>(() =>
+    parseRoute(typeof window !== 'undefined' ? window.location.pathname : '/')
+  );
+  const [language, setLanguage] = useState<Language>(() => detectInitialLanguage());
+  const initialMapsLanguageRef = useRef<Language>(language);
+
+  const [bootstrap, setBootstrap] = useState<BootstrapState | null>(null);
+  const [loadingBootstrap, setLoadingBootstrap] = useState<boolean>(true);
+  const [bootstrapError, setBootstrapError] = useState<string | null>(null);
+
+  // In-memory owner auth session only (never persisted to localStorage)
+  const [ownerSession, setOwnerSession] = useState<OwnerAuthSession | null>(null);
+
+  // Top-level Google Maps Demo Key quota state (persists across child unmounts)
+  const [gmpQuotaExceeded, setGmpQuotaExceeded] = useState<boolean>(false);
+
+  useEffect(() => {
+    const handleQuota = () => setGmpQuotaExceeded(true);
+    window.addEventListener('gmp-quota-exceeded', handleQuota);
+    return () => window.removeEventListener('gmp-quota-exceeded', handleQuota);
+  }, []);
+
+  useEffect(() => {
+    const handlePopState = () => {
+      setRoute(parseRoute(window.location.pathname));
+      window.scrollTo({ top: 0, behavior: 'auto' });
+    };
+    window.addEventListener('popstate', handlePopState);
+    return () => window.removeEventListener('popstate', handlePopState);
+  }, []);
+
+  const navigate = useCallback((path: string) => {
+    if (window.location.pathname !== path) {
+      window.history.pushState({}, '', path);
+    }
+    setRoute(parseRoute(path));
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }, []);
+
+  const navigateToSection = useCallback((sectionId: string) => {
+    const scrollTarget = () => {
+      const target = document.getElementById(sectionId);
+      if (target) {
+        target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      } else {
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      }
+    };
+
+    if (window.location.pathname !== '/') {
+      window.history.pushState({}, '', `/#${sectionId}`);
+      setRoute({ view: 'booking' });
+      window.setTimeout(scrollTarget, 120);
+    } else {
+      scrollTarget();
+    }
+  }, []);
+
+  const handleLanguageChange = useCallback((next: Language) => {
+    setLanguage(next);
+    try {
+      window.localStorage.setItem('ar_lang', next);
+    } catch {
+      // Ignore storage restrictions
+    }
+    document.documentElement.lang = next;
+  }, []);
+
+  // Sync dynamic SEO tags, canonical URL, Open Graph, Twitter Card, and Schema.org JSON-LD
+  useEffect(() => {
+    document.documentElement.lang = language;
+    const seo = buildSeoMetadata(
+      language,
+      route.view,
+      route.view === 'quotation' ? route.reference : undefined
+    );
+    document.title = seo.title;
+    upsertMeta('name', 'description', seo.description);
+    upsertMeta('name', 'robots', seo.robots);
+    upsertMeta('property', 'og:title', seo.title);
+    upsertMeta('property', 'og:description', seo.description);
+    upsertMeta('name', 'twitter:title', seo.title);
+    upsertMeta('name', 'twitter:description', seo.description);
+
+    const canonicalUrl = `${window.location.origin}${window.location.pathname}`;
+    upsertMeta('property', 'og:url', canonicalUrl);
+    let canonical = document.querySelector<HTMLLinkElement>('link[rel="canonical"]');
+    if (!canonical) {
+      canonical = document.createElement('link');
+      canonical.rel = 'canonical';
+      document.head.appendChild(canonical);
+    }
+    canonical.href = canonicalUrl;
+
+    const ldScript = document.getElementById('ar-structured-data');
+    if (ldScript && route.view === 'booking') {
+      ldScript.textContent = JSON.stringify(
+        buildStructuredDataGraph(window.location.origin, language)
+      );
+    }
+  }, [language, route]);
+
+  const fetchBootstrap = useCallback(async () => {
+    setBootstrapError(null);
+    try {
+      const res = await fetch('/api/bootstrap');
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.error || 'Unable to load fleet and pricing data.');
+      }
+      setBootstrap({
+        pricing: data.pricing,
+        vehicles: data.vehicles,
+        availabilityBlocks: data.availabilityBlocks || [],
+      });
+    } catch (err) {
+      setBootstrapError(
+        err instanceof Error ? err.message : 'Unable to load fleet and pricing data.'
+      );
+    } finally {
+      setLoadingBootstrap(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void fetchBootstrap();
+  }, [fetchBootstrap]);
+
+  const t = useMemo(() => translations[language], [language]);
+  const mapsApiKey = import.meta.env.VITE_GOOGLE_MAPS_API_KEY || '';
+
+  const quotaBanner = gmpQuotaExceeded ? (
+    <div className="bg-amber-50 border-b border-amber-200 text-amber-900 px-4 py-2.5 text-xs md:text-sm text-center sticky top-0 z-50 shadow-sm">
+      <span>
+        Google Maps Platform quota reached. If you are the app owner, visit{' '}
+        <a
+          href="https://developers.google.com/maps/ai/ai-studio?utm_campaign=gmp_mcp_codeassist_v1_aistudio#quota_exceeded_errors"
+          target="_blank"
+          rel="noopener noreferrer"
+          className="underline font-semibold text-amber-950 hover:text-amber-800"
+        >
+          maps developer site
+        </a>{' '}
+        for instructions to update your account.
+      </span>
+    </div>
+  ) : null;
+
+  if (route.view === 'owner') {
+    return (
+      <div className="min-h-screen bg-[#F6F7F9] text-[#0D0D0F]">
+        {quotaBanner}
+        <Suspense
+          fallback={
+            <div className="min-h-screen flex items-center justify-center gap-3 text-sm text-neutral-600">
+              <Loader2 className="w-5 h-5 animate-spin text-[#FF5C00]" aria-hidden="true" />
+              <span>Loading Owner Portal...</span>
+            </div>
+          }
+        >
+          <OwnerDashboard
+            language={language}
+            onLanguageChange={handleLanguageChange}
+            t={t}
+            session={ownerSession}
+            onSessionChange={setOwnerSession}
+            onBackToBooking={() => navigate('/')}
+            onPublicDataChanged={fetchBootstrap}
+          />
+        </Suspense>
+      </div>
+    );
+  }
+
+  return (
+    <APIProvider
+      apiKey={mapsApiKey}
+      language={initialMapsLanguageRef.current}
+      region="ES"
+    >
+      <div className="relative min-h-screen flex flex-col bg-[#0A0706] text-white overflow-x-clip">
+        {/* Animated Ambient Warm Orange / Obsidian Background Color Layer */}
+        <div
+          aria-hidden="true"
+          className="pointer-events-none fixed inset-0 overflow-hidden z-0"
+        >
+          <div
+            className="ar-orb-a absolute -top-28 -right-24 w-[420px] h-[420px] sm:w-[580px] sm:h-[580px] rounded-full blur-[115px]"
+            style={{
+              background:
+                'radial-gradient(circle, rgba(255, 98, 18, 0.34) 0%, rgba(196, 62, 0, 0.14) 50%, transparent 74%)',
+            }}
+          />
+          <div
+            className="ar-orb-b absolute top-[32%] -left-32 w-[380px] h-[380px] sm:w-[520px] sm:h-[520px] rounded-full blur-[125px]"
+            style={{
+              background:
+                'radial-gradient(circle, rgba(235, 86, 12, 0.25) 0%, rgba(140, 42, 0, 0.11) 52%, transparent 74%)',
+            }}
+          />
+          <div
+            className="ar-orb-c absolute -bottom-32 left-1/3 w-[360px] h-[360px] sm:w-[520px] sm:h-[520px] rounded-full blur-[120px]"
+            style={{
+              background:
+                'radial-gradient(circle, rgba(255, 132, 52, 0.2) 0%, rgba(180, 56, 0, 0.08) 54%, transparent 74%)',
+            }}
+          />
+        </div>
+
+        <div className="relative z-10 min-h-screen flex flex-col">
+          {quotaBanner}
+
+          <CustomerHeader
+            language={language}
+            onLanguageChange={handleLanguageChange}
+            t={t}
+            onLogoClick={() => navigate('/')}
+            onNavigateSection={navigateToSection}
+          />
+
+          <main className="flex-1 w-full">
+            {route.view === 'quotation' ? (
+              <Suspense
+                fallback={
+                  <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-24 flex flex-col items-center justify-center gap-3 text-center">
+                    <Loader2 className="w-7 h-7 animate-spin text-[#FF6B1A]" aria-hidden="true" />
+                    <p className="text-sm text-neutral-300">Loading quotation...</p>
+                  </div>
+                }
+              >
+                <QuotationResultsView
+                  reference={route.reference}
+                  language={language}
+                  t={t}
+                  onBookAnother={() => navigate('/')}
+                />
+              </Suspense>
+            ) : loadingBootstrap && !bootstrap ? (
+              <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-28 flex flex-col items-center justify-center gap-4 text-center">
+                <div className="w-14 h-14 rounded-2xl ar-glass flex items-center justify-center">
+                  <Loader2 className="w-6 h-6 animate-spin text-[#FF6B1A]" aria-hidden="true" />
+                </div>
+                <p className="text-sm font-medium text-neutral-300">
+                  {language === 'fr'
+                    ? 'Chargement de la flotte et des tarifs...'
+                    : language === 'es'
+                      ? 'Cargando flota y tarifas...'
+                      : 'Loading fleet and rates...'}
+                </p>
+              </div>
+            ) : bootstrapError && !bootstrap ? (
+              <div className="max-w-xl mx-auto px-4 sm:px-6 lg:px-8 py-20">
+                <div className="ar-glass rounded-2xl p-8 text-center space-y-4">
+                  <div className="w-12 h-12 rounded-2xl bg-red-500/15 text-red-400 mx-auto flex items-center justify-center">
+                    <AlertTriangle className="w-6 h-6" aria-hidden="true" />
+                  </div>
+                  <p className="text-sm font-medium text-neutral-200">{bootstrapError}</p>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setLoadingBootstrap(true);
+                      void fetchBootstrap();
+                    }}
+                    className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-gradient-to-r from-[#FF6B00] to-[#E04A00] text-white text-sm font-semibold hover:opacity-95 transition-opacity cursor-pointer"
+                  >
+                    <RefreshCw className="w-4 h-4" aria-hidden="true" />
+                    <span>Retry</span>
+                  </button>
+                </div>
+              </div>
+            ) : bootstrap ? (
+              <BookingEngine
+                language={language}
+                t={t}
+                vehicles={bootstrap.vehicles}
+                pricing={bootstrap.pricing}
+                availabilityBlocks={bootstrap.availabilityBlocks}
+                onQuotationCreated={(ref) => {
+                  navigate(`/quotation/${encodeURIComponent(ref)}`);
+                  void fetchBootstrap();
+                }}
+              />
+            ) : null}
+          </main>
+
+          <MinimalFooter
+            language={language}
+            onLanguageChange={handleLanguageChange}
+            t={t}
+            onOpenOwnerDashboard={() => navigate('/owner')}
+            onNavigateSection={navigateToSection}
+            showFloatingWhatsApp={route.view === 'booking'}
+          />
+        </div>
+      </div>
+    </APIProvider>
+  );
+}
