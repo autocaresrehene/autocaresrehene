@@ -605,26 +605,38 @@ async function startServer() {
       });
 
       const normalizedEmail = data.customer.email.toLowerCase();
-      const [customer] = await db
-        .insert(customers)
-        .values({
+      const existingCustomers = await db
+        .select()
+        .from(customers)
+        .where(eq(customers.email, normalizedEmail))
+        .limit(1);
+
+      let customerId: number;
+      if (existingCustomers.length > 0) {
+        customerId = existingCustomers[0].id;
+        await db
+          .update(customers)
+          .set({
+            fullName: data.customer.fullName,
+            phone: data.customer.phone,
+            companyName: data.customer.companyName || null,
+            preferredLanguage: data.language,
+          })
+          .where(eq(customers.id, customerId));
+      } else {
+        await db.insert(customers).values({
           fullName: data.customer.fullName,
           email: normalizedEmail,
           phone: data.customer.phone,
           companyName: data.customer.companyName || null,
           preferredLanguage: data.language,
-        })
-        .onConflictDoUpdate({
-          target: customers.email,
-          set: {
-            fullName: data.customer.fullName,
-            phone: data.customer.phone,
-            companyName: data.customer.companyName || null,
-            preferredLanguage: data.language,
-            updatedAt: new Date(),
-          },
-        })
-        .returning();
+        });
+      }
+      const [customer] = await db
+        .select()
+        .from(customers)
+        .where(eq(customers.email, normalizedEmail))
+        .limit(1);
 
       const reference = generateQuotationReference();
       const destinationValue =
@@ -632,7 +644,7 @@ async function startServer() {
           ? data.destination?.trim() || 'Valencia City Tour'
           : data.destination || '';
 
-      const [booking] = await db
+      await db
         .insert(bookings)
         .values({
           reference,
@@ -666,8 +678,13 @@ async function startServer() {
           comments: data.comments || null,
           language: data.language,
           routePolyline: data.routePolyline || null,
-        })
-        .returning();
+        });
+
+      const [booking] = await db
+        .select()
+        .from(bookings)
+        .where(eq(bookings.reference, reference))
+        .limit(1);
 
       const snapshot = buildSnapshotFromEntities(booking, customer, vehicle, pricing);
 
@@ -712,11 +729,15 @@ async function startServer() {
         });
 
         if (result.status === 'sent' && booking.status === 'new') {
-          const [sentUpdated] = await db
+          await db
             .update(bookings)
             .set({ status: 'quotation_sent', updatedAt: new Date() })
+            .where(eq(bookings.id, booking.id));
+          const [sentUpdated] = await db
+            .select()
+            .from(bookings)
             .where(eq(bookings.id, booking.id))
-            .returning();
+            .limit(1);
           if (sentUpdated) finalBooking = sentUpdated;
         }
 

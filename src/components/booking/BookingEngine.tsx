@@ -274,7 +274,14 @@ export const BookingEngine: React.FC<BookingEngineProps> = ({
         }),
       });
 
-      const payload = await res.json();
+      const text = await res.text();
+      let payload: any = {};
+      try {
+        payload = JSON.parse(text);
+      } catch {
+        throw new Error(res.ok ? 'Unexpected server response format.' : `Server error (${res.status}): Please try again later.`);
+      }
+
       if (!res.ok) {
         throw new Error(payload.error || 'Could not submit quotation request.');
       }
