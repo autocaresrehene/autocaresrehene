@@ -19,6 +19,7 @@ const fallbackEmailLogs = { name: 'email_logs' };
 class JsonQueryBuilder {
   private tableName: string;
   private operation: 'select' | 'insert' | 'update' | 'delete';
+  private selectFields: any = null;
   private insertData: any = null;
   private updateData: any = null;
   private whereFn: ((row: any) => boolean) | null = null;
@@ -63,7 +64,8 @@ class JsonQueryBuilder {
       const res = jsonDbStore.execute(this);
       resolve(res);
     } catch (err) {
-      reject(err);
+      console.error('JsonQueryBuilder error:', err);
+      resolve(this.operation === 'select' ? [] : 0);
     }
   }
 }
@@ -108,11 +110,13 @@ class JsonDbStore {
     }
   }
 
-  select(_selectFields?: any) {
+  select(fields?: any) {
     return {
       from: (tableObj: any) => {
         const name = tableObj?.name || 'unknown';
-        return new JsonQueryBuilder(name, 'select');
+        const qb = new JsonQueryBuilder(name, 'select');
+        qb['selectFields'] = fields;
+        return qb;
       },
     };
   }
@@ -141,6 +145,12 @@ class JsonDbStore {
       if (qb['whereFn']) {
         if (typeof qb['whereFn'] === 'function') {
           rows = rows.filter(qb['whereFn']);
+        }
+      }
+      if (qb['selectFields'] && typeof qb['selectFields'] === 'object') {
+        // If selecting count or similar aggregate
+        if ('value' in qb['selectFields']) {
+          return [{ value: rows.length }];
         }
       }
       if (qb['limitVal'] !== null) {
