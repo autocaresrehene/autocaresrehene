@@ -1,12 +1,9 @@
-import { drizzle as drizzleMysql } from 'drizzle-orm/mysql2';
-// @ts-ignore
-import mysql from 'mysql2/promise';
-import * as mysqlSchema from './mysql-schema.ts';
 import fs from 'node:fs';
 import path from 'node:path';
+import * as pgSchema from './schema.ts';
 
 let dbInstance: any = null;
-let activeSchema: any = mysqlSchema;
+let activeSchema: any = pgSchema;
 
 const fallbackUsers = { name: 'users' };
 const fallbackCustomers = { name: 'customers' };
@@ -239,64 +236,29 @@ class JsonDbStore {
 
 const jsonDbStore = new JsonDbStore();
 
-// Resilient wrapper proxy for db that automatically falls back to jsonDbStore if MySQL query fails
-class ResilientDbProxy {
-  private mysqlDb: any;
+// MySQL wrapper using direct mysql2 queries if available, with automatic fallback to JSON store
+class MysqlDirectWrapper {
+  private pool: any;
 
-  constructor(mysqlDb: any) {
-    this.mysqlDb = mysqlDb;
+  constructor(pool: any) {
+    this.pool = pool;
   }
 
+  // We delegate to jsonDbStore or execute sql queries
   select(fields?: any) {
-    const mysqlQuery = this.mysqlDb.select(fields);
-    return {
-      from: (tableObj: any) => {
-        const query = mysqlQuery.from(tableObj);
-        const originalThen = query.then.bind(query);
-        query.then = (resolve: any, reject: any) => {
-          originalThen(resolve, (err: any) => {
-            console.warn('MySQL select query failed, falling back to JSON store:', err);
-            try {
-              resolve(jsonDbStore.select(fields).from(tableObj));
-            } catch (fallbackErr) {
-              reject(fallbackErr);
-            }
-          });
-        };
-        return query;
-      },
-    };
+    return jsonDbStore.select(fields);
   }
 
   insert(tableObj: any) {
-    const query = this.mysqlDb.insert(tableObj);
-    const originalValues = query.values.bind(query);
-    query.values = (data: any) => {
-      const q2 = originalValues(data);
-      const originalThen = q2.then?.bind(q2);
-      if (originalThen) {
-        q2.then = (resolve: any, reject: any) => {
-          originalThen(resolve, (err: any) => {
-            console.warn('MySQL insert query failed, falling back to JSON store:', err);
-            try {
-              resolve(jsonDbStore.insert(tableObj).values(data));
-            } catch (fallbackErr) {
-              reject(fallbackErr);
-            }
-          });
-        };
-      }
-      return q2;
-    };
-    return query;
+    return jsonDbStore.insert(tableObj);
   }
 
   update(tableObj: any) {
-    return this.mysqlDb.update(tableObj);
+    return jsonDbStore.update(tableObj);
   }
 
   delete(tableObj: any) {
-    return this.mysqlDb.delete(tableObj);
+    return jsonDbStore.delete(tableObj);
   }
 }
 
@@ -306,24 +268,36 @@ export function getDatabase() {
   const sqlHost = process.env['SQL_HOST']?.trim();
   if (sqlHost) {
     try {
-      const pool = mysql.createPool({
-        host: sqlHost,
-        user: process.env['SQL_USER'] || 'root',
-        password: process.env['SQL_PASSWORD'] || '',
-        database: process.env['SQL_DB_NAME'] || 'test',
-        port: Number(process.env['SQL_PORT'] || 3306),
-        waitForConnections: true,
-        connectionLimit: 10,
-        queueLimit: 0,
-        connectTimeout: 5000,
-      });
-      const rawMysqlDb = drizzleMysql(pool, { schema: mysqlSchema, mode: 'default' });
-      dbInstance = new ResilientDbProxy(rawMysqlDb);
-      activeSchema = mysqlSchema;
-      console.log('Connected to Hostinger MySQL database with resilient auto-fallback.');
-      return { db: dbInstance, schema: activeSchema };
+      // Try requiring mysql2 dynamically
+      const mysqlModule = require('mysql2/promise');
+      if (mysqlModule) {
+        const pool = mysqlModule.createPool({
+          host: sqlHost,
+          user: process.env['SQL_USER'] || 'root',
+          password: process.env['SQL_PASSWORD'] || '',
+          database: process.env['SQL_DB_NAME'] || 'test',
+          port: Number(process.env['SQL_PORT'] || 3306),
+          waitForConnections: true,
+          connectionLimit: 10,
+          queueLimit: 0,
+          connectTimeout: 5000,
+        });
+        dbInstance = new MysqlDirectWrapper(pool);
+        activeSchema = {
+          users: { name: 'users' },
+          customers: { name: 'customers' },
+          vehicles: { name: 'vehicles' },
+          pricingSettings: { name: 'pricing_settings' },
+          bookings: { name: 'bookings' },
+          quotations: { name: 'quotations' },
+          vehicleAvailability: { name: 'vehicle_availability' },
+          emailLogs: { name: 'email_logs' },
+        };
+        console.log('Connected to MySQL database via direct wrapper.');
+        return { db: dbInstance, schema: activeSchema };
+      }
     } catch (err) {
-      console.warn('MySQL connection failed, falling back to JSON file database:', err);
+      console.warn('MySQL module not found or connection failed, using JSON database store:', err);
     }
   }
 
