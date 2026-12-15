@@ -2,6 +2,18 @@ import fs from 'node:fs';
 import path from 'node:path';
 import * as pgSchema from './schema.ts';
 
+// @ts-ignore
+import mysql from 'mysql2/promise';
+
+let hasMysql = false;
+try {
+  if (mysql && typeof mysql.createPool === 'function') {
+    hasMysql = true;
+  }
+} catch {
+  hasMysql = false;
+}
+
 let dbInstance: any = null;
 let activeSchema: any = pgSchema;
 
@@ -260,46 +272,43 @@ export function getDatabase() {
   if (dbInstance) return { db: dbInstance, schema: activeSchema };
 
   const sqlHost = process.env['SQL_HOST']?.trim();
-  if (sqlHost) {
+  if (sqlHost && hasMysql) {
     try {
-      const mysqlModule = require('mysql2/promise');
-      if (mysqlModule) {
-        const pool = mysqlModule.createPool({
-          host: sqlHost,
-          user: process.env['SQL_USER'] || 'root',
-          password: process.env['SQL_PASSWORD'] || '',
-          database: process.env['SQL_DB_NAME'] || 'test',
-          port: Number(process.env['SQL_PORT'] || 3306),
-          waitForConnections: true,
-          connectionLimit: 10,
-          queueLimit: 0,
-          connectTimeout: 5000,
-        });
+      const pool = mysql.createPool({
+        host: sqlHost,
+        user: process.env['SQL_USER'] || 'root',
+        password: process.env['SQL_PASSWORD'] || '',
+        database: process.env['SQL_DB_NAME'] || 'test',
+        port: Number(process.env['SQL_PORT'] || 3306),
+        waitForConnections: true,
+        connectionLimit: 10,
+        queueLimit: 0,
+        connectTimeout: 5000,
+      });
 
-        // Automatically provision tables if missing
-        pool.query(`CREATE TABLE IF NOT EXISTS users (id INT AUTO_INCREMENT PRIMARY KEY, uid VARCHAR(255), email VARCHAR(255) NOT NULL UNIQUE, name VARCHAR(255), password_hash TEXT, role VARCHAR(50) NOT NULL DEFAULT 'owner', must_change_password BOOLEAN NOT NULL DEFAULT FALSE, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP);`).catch(() => {});
-        pool.query(`CREATE TABLE IF NOT EXISTS customers (id INT AUTO_INCREMENT PRIMARY KEY, full_name VARCHAR(255) NOT NULL, email VARCHAR(255) NOT NULL UNIQUE, phone VARCHAR(50) NOT NULL, company_name VARCHAR(255), preferred_language VARCHAR(10) NOT NULL DEFAULT 'en', created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP);`).catch(() => {});
-        pool.query(`CREATE TABLE IF NOT EXISTS vehicles (id INT AUTO_INCREMENT PRIMARY KEY, name VARCHAR(255) NOT NULL, category VARCHAR(100) NOT NULL, seats INT NOT NULL, luggage_capacity INT, transmission VARCHAR(50), doors INT, description TEXT, features TEXT NOT NULL, main_photo VARCHAR(255) NOT NULL, photos TEXT NOT NULL, downtime_fee DECIMAL(10,2) NOT NULL DEFAULT 400.00, enabled BOOLEAN NOT NULL DEFAULT TRUE, sort_order INT NOT NULL DEFAULT 0, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP);`).catch(() => {});
-        pool.query(`CREATE TABLE IF NOT EXISTS pricing_settings (id INT AUTO_INCREMENT PRIMARY KEY, one_way_rate_per_km DECIMAL(10,2) NOT NULL DEFAULT 3.00, return_rate_per_km DECIMAL(10,2) NOT NULL DEFAULT 1.50, default_downtime_fee DECIMAL(10,2) NOT NULL DEFAULT 400.00, downtime_pricing_mode VARCHAR(50) NOT NULL DEFAULT 'fixed', valencia_half_day_duration_hours INT NOT NULL DEFAULT 5, valencia_half_day_price DECIMAL(10,2) NOT NULL DEFAULT 500.00, valencia_full_day_duration_hours INT NOT NULL DEFAULT 10, valencia_full_day_price DECIMAL(10,2) NOT NULL DEFAULT 1000.00, updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP);`).catch(() => {});
-        pool.query(`CREATE TABLE IF NOT EXISTS bookings (id INT AUTO_INCREMENT PRIMARY KEY, reference VARCHAR(50) NOT NULL UNIQUE, customer_id INT NOT NULL, vehicle_id INT NOT NULL, trip_type VARCHAR(50) NOT NULL, tour_package VARCHAR(50), departure_location TEXT NOT NULL, destination TEXT NOT NULL, intermediate_stops TEXT, outbound_date VARCHAR(20) NOT NULL, outbound_time VARCHAR(10) NOT NULL, return_date VARCHAR(20), return_time VARCHAR(10), passengers INT NOT NULL, luggage_count INT NOT NULL DEFAULT 0, outbound_distance_km DECIMAL(10,2) NOT NULL DEFAULT 0.00, return_distance_km DECIMAL(10,2) NOT NULL DEFAULT 0.00, total_distance_km DECIMAL(10,2) NOT NULL DEFAULT 0.00, idle_days INT NOT NULL DEFAULT 0, rate_per_km DECIMAL(10,2) NOT NULL DEFAULT 0.00, base_price DECIMAL(10,2) NOT NULL DEFAULT 0.00, downtime_charge DECIMAL(10,2) NOT NULL DEFAULT 0.00, downtime_override DECIMAL(10,2), fixed_tour_price DECIMAL(10,2), tour_duration_hours INT, total_amount DECIMAL(10,2) NOT NULL DEFAULT 0.00, currency VARCHAR(10) NOT NULL DEFAULT 'EUR', status VARCHAR(50) NOT NULL DEFAULT 'new', comments TEXT, language VARCHAR(10) NOT NULL DEFAULT 'en', route_polyline TEXT, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP);`).catch(() => {});
-        pool.query(`CREATE TABLE IF NOT EXISTS quotations (id INT AUTO_INCREMENT PRIMARY KEY, booking_id INT NOT NULL, reference VARCHAR(50) NOT NULL UNIQUE, version INT NOT NULL DEFAULT 1, snapshot TEXT NOT NULL, total_amount DECIMAL(10,2) NOT NULL, currency VARCHAR(10) NOT NULL DEFAULT 'EUR', language VARCHAR(10) NOT NULL DEFAULT 'en', created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP);`).catch(() => {});
-        pool.query(`CREATE TABLE IF NOT EXISTS vehicle_availability (id INT AUTO_INCREMENT PRIMARY KEY, vehicle_id INT NOT NULL, start_date VARCHAR(20) NOT NULL, end_date VARCHAR(20) NOT NULL, reason VARCHAR(50) NOT NULL DEFAULT 'manual_block', booking_id INT, notes TEXT, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP);`).catch(() => {});
-        pool.query(`CREATE TABLE IF NOT EXISTS email_logs (id INT AUTO_INCREMENT PRIMARY KEY, booking_id INT NOT NULL, quotation_reference VARCHAR(50) NOT NULL, recipient_email TEXT NOT NULL, subject VARCHAR(255) NOT NULL, status VARCHAR(50) NOT NULL, error_message TEXT, sent_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP);`).catch(() => {});
+      // Automatically provision tables if missing
+      pool.query(`CREATE TABLE IF NOT EXISTS users (id INT AUTO_INCREMENT PRIMARY KEY, uid VARCHAR(255), email VARCHAR(255) NOT NULL UNIQUE, name VARCHAR(255), password_hash TEXT, role VARCHAR(50) NOT NULL DEFAULT 'owner', must_change_password BOOLEAN NOT NULL DEFAULT FALSE, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP);`).catch(() => {});
+      pool.query(`CREATE TABLE IF NOT EXISTS customers (id INT AUTO_INCREMENT PRIMARY KEY, full_name VARCHAR(255) NOT NULL, email VARCHAR(255) NOT NULL UNIQUE, phone VARCHAR(50) NOT NULL, company_name VARCHAR(255), preferred_language VARCHAR(10) NOT NULL DEFAULT 'en', created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP);`).catch(() => {});
+      pool.query(`CREATE TABLE IF NOT EXISTS vehicles (id INT AUTO_INCREMENT PRIMARY KEY, name VARCHAR(255) NOT NULL, category VARCHAR(100) NOT NULL, seats INT NOT NULL, luggage_capacity INT, transmission VARCHAR(50), doors INT, description TEXT, features TEXT NOT NULL, main_photo VARCHAR(255) NOT NULL, photos TEXT NOT NULL, downtime_fee DECIMAL(10,2) NOT NULL DEFAULT 400.00, enabled BOOLEAN NOT NULL DEFAULT TRUE, sort_order INT NOT NULL DEFAULT 0, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP);`).catch(() => {});
+      pool.query(`CREATE TABLE IF NOT EXISTS pricing_settings (id INT AUTO_INCREMENT PRIMARY KEY, one_way_rate_per_km DECIMAL(10,2) NOT NULL DEFAULT 3.00, return_rate_per_km DECIMAL(10,2) NOT NULL DEFAULT 1.50, default_downtime_fee DECIMAL(10,2) NOT NULL DEFAULT 400.00, downtime_pricing_mode VARCHAR(50) NOT NULL DEFAULT 'fixed', valencia_half_day_duration_hours INT NOT NULL DEFAULT 5, valencia_half_day_price DECIMAL(10,2) NOT NULL DEFAULT 500.00, valencia_full_day_duration_hours INT NOT NULL DEFAULT 10, valencia_full_day_price DECIMAL(10,2) NOT NULL DEFAULT 1000.00, updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP);`).catch(() => {});
+      pool.query(`CREATE TABLE IF NOT EXISTS bookings (id INT AUTO_INCREMENT PRIMARY KEY, reference VARCHAR(50) NOT NULL UNIQUE, customer_id INT NOT NULL, vehicle_id INT NOT NULL, trip_type VARCHAR(50) NOT NULL, tour_package VARCHAR(50), departure_location TEXT NOT NULL, destination TEXT NOT NULL, intermediate_stops TEXT, outbound_date VARCHAR(20) NOT NULL, outbound_time VARCHAR(10) NOT NULL, return_date VARCHAR(20), return_time VARCHAR(10), passengers INT NOT NULL, luggage_count INT NOT NULL DEFAULT 0, outbound_distance_km DECIMAL(10,2) NOT NULL DEFAULT 0.00, return_distance_km DECIMAL(10,2) NOT NULL DEFAULT 0.00, total_distance_km DECIMAL(10,2) NOT NULL DEFAULT 0.00, idle_days INT NOT NULL DEFAULT 0, rate_per_km DECIMAL(10,2) NOT NULL DEFAULT 0.00, base_price DECIMAL(10,2) NOT NULL DEFAULT 0.00, downtime_charge DECIMAL(10,2) NOT NULL DEFAULT 0.00, downtime_override DECIMAL(10,2), fixed_tour_price DECIMAL(10,2), tour_duration_hours INT, total_amount DECIMAL(10,2) NOT NULL DEFAULT 0.00, currency VARCHAR(10) NOT NULL DEFAULT 'EUR', status VARCHAR(50) NOT NULL DEFAULT 'new', comments TEXT, language VARCHAR(10) NOT NULL DEFAULT 'en', route_polyline TEXT, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP);`).catch(() => {});
+      pool.query(`CREATE TABLE IF NOT EXISTS quotations (id INT AUTO_INCREMENT PRIMARY KEY, booking_id INT NOT NULL, reference VARCHAR(50) NOT NULL UNIQUE, version INT NOT NULL DEFAULT 1, snapshot TEXT NOT NULL, total_amount DECIMAL(10,2) NOT NULL, currency VARCHAR(10) NOT NULL DEFAULT 'EUR', language VARCHAR(10) NOT NULL DEFAULT 'en', created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP);`).catch(() => {});
+      pool.query(`CREATE TABLE IF NOT EXISTS vehicle_availability (id INT AUTO_INCREMENT PRIMARY KEY, vehicle_id INT NOT NULL, start_date VARCHAR(20) NOT NULL, end_date VARCHAR(20) NOT NULL, reason VARCHAR(50) NOT NULL DEFAULT 'manual_block', booking_id INT, notes TEXT, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP);`).catch(() => {});
+      pool.query(`CREATE TABLE IF NOT EXISTS email_logs (id INT AUTO_INCREMENT PRIMARY KEY, booking_id INT NOT NULL, quotation_reference VARCHAR(50) NOT NULL, recipient_email TEXT NOT NULL, subject VARCHAR(255) NOT NULL, status VARCHAR(50) NOT NULL, error_message TEXT, sent_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP);`).catch(() => {});
 
-        dbInstance = new MysqlDirectWrapper(pool);
-        activeSchema = {
-          users: { name: 'users' },
-          customers: { name: 'customers' },
-          vehicles: { name: 'vehicles' },
-          pricingSettings: { name: 'pricing_settings' },
-          bookings: { name: 'bookings' },
-          quotations: { name: 'quotations' },
-          vehicleAvailability: { name: 'vehicle_availability' },
-          emailLogs: { name: 'email_logs' },
-        };
-        console.log('Connected to MySQL database with automatic table provisioning.');
-        return { db: dbInstance, schema: activeSchema };
-      }
+      dbInstance = new MysqlDirectWrapper(pool);
+      activeSchema = {
+        users: { name: 'users' },
+        customers: { name: 'customers' },
+        vehicles: { name: 'vehicles' },
+        pricingSettings: { name: 'pricing_settings' },
+        bookings: { name: 'bookings' },
+        quotations: { name: 'quotations' },
+        vehicleAvailability: { name: 'vehicle_availability' },
+        emailLogs: { name: 'email_logs' },
+      };
+      console.log('Connected to MySQL database with static import & auto provisioning.');
+      return { db: dbInstance, schema: activeSchema };
     } catch (err) {
       console.warn('MySQL initialization failed, falling back to JSON store:', err);
     }

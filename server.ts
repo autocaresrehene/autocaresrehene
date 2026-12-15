@@ -244,7 +244,7 @@ function buildSnapshotFromEntities(
 ): QuotationSnapshot {
   return {
     reference: b.reference,
-    quotationDate: b.createdAt.toISOString().slice(0, 10),
+    quotationDate: (typeof b.createdAt === 'string' ? new Date(b.createdAt) : (b.createdAt instanceof Date ? b.createdAt : new Date())).toISOString().slice(0, 10),
     tripType: b.tripType as TripType,
     tourPackage: (b.tourPackage as TourPackage | null) ?? null,
     tourDurationHours: b.tourDurationHours ?? null,
