@@ -7,8 +7,8 @@ import express, { type NextFunction, type Request, type Response } from 'express
 import { createServer as createViteServer } from 'vite';
 import { and, count, desc, eq, ne } from 'drizzle-orm';
 import { z } from 'zod';
+import { db } from './src/db/index.ts';
 import {
-  db,
   bookings,
   customers,
   emailLogs,
@@ -17,7 +17,7 @@ import {
   users,
   vehicleAvailability,
   vehicles,
-} from './src/db/index.ts';
+} from './src/db/schema.ts';
 import { ensureDatabaseBootstrapped, hashPassword, verifyPassword } from './src/db/seed.ts';
 import {
   createOwnerToken,
@@ -488,8 +488,8 @@ async function startServer() {
         pricing: mapPricing(pricingRow),
         vehicles: vehicleRows
           .map(mapVehicle)
-          .sort((a: any, b: any) => a.seats - b.seats || a.sortOrder - b.sortOrder),
-        availabilityBlocks: blockRows.map((b: any) => ({
+          .sort((a, b) => a.seats - b.seats || a.sortOrder - b.sortOrder),
+        availabilityBlocks: blockRows.map((b) => ({
           id: b.id,
           vehicleId: b.vehicleId,
           startDate: b.startDate,
@@ -507,8 +507,6 @@ async function startServer() {
 
   app.post('/api/bookings', bookingRateLimit, async (req, res) => {
     try {
-      await ensureDatabaseBootstrapped();
-
       const parsed = createBookingSchema.safeParse(req.body);
       if (!parsed.success) {
         res.status(400).json({
@@ -564,7 +562,7 @@ async function startServer() {
         .select()
         .from(vehicleAvailability)
         .where(eq(vehicleAvailability.vehicleId, vehicle.id));
-      const hasConflict = existingBlocks.some((blk: any) =>
+      const hasConflict = existingBlocks.some((blk) =>
         hasDateRangeOverlap(data.outboundDate, spanEnd, blk.startDate, blk.endDate)
       );
       if (hasConflict) {
@@ -576,19 +574,7 @@ async function startServer() {
       }
 
       const [pricingRow] = await db.select().from(pricingSettings).limit(1);
-      const pricing = pricingRow
-        ? mapPricing(pricingRow)
-        : {
-            id: 1,
-            oneWayRatePerKm: 3.00,
-            returnRatePerKm: 1.50,
-            defaultDowntimeFee: 400.00,
-            downtimePricingMode: 'fixed' as const,
-            valenciaHalfDayDurationHours: 5,
-            valenciaHalfDayPrice: 500.00,
-            valenciaFullDayDurationHours: 10,
-            valenciaFullDayPrice: 1000.00,
-          };
+      const pricing = mapPricing(pricingRow);
 
       const calc = calculateQuotationPrice({
         tripType: data.tripType,
@@ -1215,7 +1201,7 @@ async function startServer() {
       }
 
       res.json({
-        bookings: allBookings.map((b: any) =>
+        bookings: allBookings.map((b) =>
           mapBookingRow(b, custMap[b.customerId], vehMap[b.vehicleId], logMap[b.id] || [])
         ),
       });
@@ -1290,7 +1276,7 @@ async function startServer() {
           .from(vehicleAvailability)
           .where(eq(vehicleAvailability.vehicleId, vehicle.id));
         const conflicting = blocks.some(
-          (blk: any) =>
+          (blk) =>
             blk.bookingId !== existing.id &&
             hasDateRangeOverlap(nextOutboundDate, spanEnd, blk.startDate, blk.endDate)
         );
@@ -1457,7 +1443,7 @@ async function startServer() {
       res.json({
         vehicles: rows
           .map(mapVehicle)
-          .sort((a: any, b: any) => a.seats - b.seats || a.sortOrder - b.sortOrder),
+          .sort((a, b) => a.seats - b.seats || a.sortOrder - b.sortOrder),
       });
     } catch (err) {
       console.error('GET /api/owner/vehicles failed:', err);
@@ -1654,7 +1640,7 @@ async function startServer() {
       for (const v of allVehicles) vehMap[v.id] = v;
 
       res.json({
-        blocks: blocks.map((b: any) => ({
+        blocks: blocks.map((b) => ({
           id: b.id,
           vehicleId: b.vehicleId,
           startDate: b.startDate,
@@ -1663,7 +1649,7 @@ async function startServer() {
           bookingId: b.bookingId ?? null,
           notes: b.notes ?? null,
         })),
-        bookings: activeBookings.map((b: any) =>
+        bookings: activeBookings.map((b) =>
           mapBookingRow(b, custMap[b.customerId], vehMap[b.vehicleId])
         ),
       });
