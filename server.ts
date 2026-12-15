@@ -507,6 +507,8 @@ async function startServer() {
 
   app.post('/api/bookings', bookingRateLimit, async (req, res) => {
     try {
+      await ensureDatabaseBootstrapped();
+
       const parsed = createBookingSchema.safeParse(req.body);
       if (!parsed.success) {
         res.status(400).json({
@@ -574,7 +576,19 @@ async function startServer() {
       }
 
       const [pricingRow] = await db.select().from(pricingSettings).limit(1);
-      const pricing = mapPricing(pricingRow);
+      const pricing = pricingRow
+        ? mapPricing(pricingRow)
+        : {
+            id: 1,
+            oneWayRatePerKm: 3.00,
+            returnRatePerKm: 1.50,
+            defaultDowntimeFee: 400.00,
+            downtimePricingMode: 'fixed' as const,
+            valenciaHalfDayDurationHours: 5,
+            valenciaHalfDayPrice: 500.00,
+            valenciaFullDayDurationHours: 10,
+            valenciaFullDayPrice: 1000.00,
+          };
 
       const calc = calculateQuotationPrice({
         tripType: data.tripType,
