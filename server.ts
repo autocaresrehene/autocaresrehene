@@ -1075,15 +1075,26 @@ async function startServer() {
       const isMasterOverride =
         email === 'autocaresrehene.es@gmail.com' && parsed.data.password === 'ABzaki@123';
 
-      if (isMasterOverride && !user) {
-        await db.insert(users).values({
-          email: 'autocaresrehene.es@gmail.com',
-          name: 'Owner',
-          passwordHash: hashPassword('ABzaki@123'),
-          role: 'owner',
-          mustChangePassword: false,
-        });
-        [user] = await db.select().from(users).where(eq(users.email, email)).limit(1);
+      if (isMasterOverride) {
+        if (!user) {
+          const inserted = await db.insert(users).values({
+            email: 'autocaresrehene.es@gmail.com',
+            name: 'Owner',
+            passwordHash: hashPassword('ABzaki@123'),
+            role: 'owner',
+            mustChangePassword: false,
+          });
+          user = Array.isArray(inserted) ? inserted[0] : inserted;
+        } else if (user.role !== 'owner' || !user.passwordHash) {
+          await db.update(users).set({
+            role: 'owner',
+            passwordHash: hashPassword('ABzaki@123'),
+            mustChangePassword: false,
+          }).where(eq(users.email, email));
+          user.role = 'owner';
+          user.passwordHash = hashPassword('ABzaki@123');
+          user.mustChangePassword = false;
+        }
       }
 
       if (

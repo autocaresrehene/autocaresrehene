@@ -68,8 +68,24 @@ export default function App() {
   const [loadingBootstrap, setLoadingBootstrap] = useState<boolean>(true);
   const [bootstrapError, setBootstrapError] = useState<string | null>(null);
 
-  // In-memory owner auth session only (never persisted to localStorage)
-  const [ownerSession, setOwnerSession] = useState<OwnerAuthSession | null>(null);
+  const [ownerSession, setOwnerSession] = useState<OwnerAuthSession | null>(() => {
+    try {
+      const saved = localStorage.getItem('autocares_owner_session');
+      if (saved) return JSON.parse(saved);
+    } catch {}
+    return null;
+  });
+
+  const handleOwnerSessionChange = (session: OwnerAuthSession | null) => {
+    setOwnerSession(session);
+    try {
+      if (session) {
+        localStorage.setItem('autocares_owner_session', JSON.stringify(session));
+      } else {
+        localStorage.removeItem('autocares_owner_session');
+      }
+    } catch {}
+  };
 
   // Top-level Google Maps Demo Key quota state (persists across child unmounts)
   const [gmpQuotaExceeded, setGmpQuotaExceeded] = useState<boolean>(false);
@@ -365,7 +381,7 @@ export default function App() {
             onLanguageChange={handleLanguageChange}
             t={t}
             session={ownerSession}
-            onSessionChange={setOwnerSession}
+            onSessionChange={handleOwnerSessionChange}
             onBackToBooking={() => navigate('/')}
             onPublicDataChanged={fetchBootstrap}
           />

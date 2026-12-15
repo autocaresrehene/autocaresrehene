@@ -145,6 +145,37 @@ class JsonDbStore {
     return new JsonQueryBuilder(name, 'delete');
   }
 
+  private evaluateWhere(row: any, condition: any): boolean {
+    if (!condition) return true;
+    if (typeof condition === 'function') {
+      return condition(row);
+    }
+    if (Array.isArray(condition)) {
+      return condition.every((c) => this.evaluateWhere(row, c));
+    }
+    if (condition && typeof condition === 'object' && Array.isArray(condition.queryChunks)) {
+      let colName: string | null = null;
+      let paramVal: any = undefined;
+      for (const chunk of condition.queryChunks) {
+        if (chunk && typeof chunk === 'object') {
+          if ('name' in chunk && typeof chunk.name === 'string') {
+            colName = chunk.name;
+          }
+          if ('value' in chunk) {
+            paramVal = chunk.value;
+          }
+        }
+      }
+      if (colName !== null) {
+        const camel = colName.replace(/_([a-z])/g, (_, g) => g.toUpperCase());
+        const snake = colName.replace(/[A-Z]/g, (letter) => `_${letter.toLowerCase()}`);
+        const rowVal = row[colName] ?? row[camel] ?? row[snake];
+        return rowVal === paramVal;
+      }
+    }
+    return true;
+  }
+
   execute(qb: JsonQueryBuilder): any {
     this.load();
     const table = this.data[qb['tableName']] || [];
@@ -152,9 +183,7 @@ class JsonDbStore {
     if (qb['operation'] === 'select') {
       let rows = [...table];
       if (qb['whereFn']) {
-        if (typeof qb['whereFn'] === 'function') {
-          rows = rows.filter(qb['whereFn']);
-        }
+        rows = rows.filter((r) => this.evaluateWhere(r, qb['whereFn']));
       }
       if (qb['selectFields'] && typeof qb['selectFields'] === 'object') {
         if ('value' in qb['selectFields']) {
@@ -205,7 +234,7 @@ class JsonDbStore {
       const updatedRows = [];
       for (let i = 0; i < table.length; i++) {
         const row = table[i];
-        if (!qb['whereFn'] || (typeof qb['whereFn'] === 'function' && qb['whereFn'](row))) {
+        if (!qb['whereFn'] || this.evaluateWhere(row, qb['whereFn'])) {
           const updated = { ...row, ...qb['updateData'], updatedAt: new Date().toISOString() };
           table[i] = updated;
           updatedRows.push(updated);
@@ -221,10 +250,7 @@ class JsonDbStore {
       const initialLen = table.length;
       const filtered = table.filter((row: any) => {
         if (!qb['whereFn']) return false;
-        if (typeof qb['whereFn'] === 'function') {
-          return !qb['whereFn'](row);
-        }
-        return true;
+        return !this.evaluateWhere(row, qb['whereFn']);
       });
       this.data[qb['tableName']] = filtered;
       this.save();
