@@ -28,6 +28,6 @@ jobs:
         with:
           server: 147.93.88.252
           username: u929911945.getquote.autocaresrehene.com
-          password: ABzaki@1234
+          password: ABzaki@123
           local-dir: ./
           server-dir: ./public_html/
