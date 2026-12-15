@@ -1,18 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import * as pgSchema from './schema.ts';
-
-// @ts-ignore
 import mysql from 'mysql2/promise';
-
-let hasMysql = false;
-try {
-  if (mysql && typeof mysql.createPool === 'function') {
-    hasMysql = true;
-  }
-} catch {
-  hasMysql = false;
-}
 
 let dbInstance: any = null;
 let activeSchema: any = pgSchema;
@@ -272,7 +261,7 @@ export function getDatabase() {
   if (dbInstance) return { db: dbInstance, schema: activeSchema };
 
   const sqlHost = process.env['SQL_HOST']?.trim();
-  if (sqlHost && hasMysql) {
+  if (sqlHost) {
     try {
       const pool = mysql.createPool({
         host: sqlHost,
