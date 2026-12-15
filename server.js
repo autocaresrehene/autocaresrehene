@@ -675,19 +675,22 @@ function ensureDatabaseBootstrapped() {
       if (vehicleCount === 0) {
         await db.insert(vehicles2).values(INITIAL_FLEET);
       }
-      const initialEmail = process.env["OWNER_INITIAL_EMAIL"]?.trim().toLowerCase();
-      const initialPassword = process.env["OWNER_INITIAL_PASSWORD"];
-      if (initialEmail && initialPassword && initialPassword.length >= 6) {
-        const existing = await db.select().from(users2).where(eq(users2.email, initialEmail)).limit(1);
-        if (existing.length === 0) {
-          await db.insert(users2).values({
-            email: initialEmail,
-            name: "Owner",
-            passwordHash: hashPassword(initialPassword),
-            role: "owner",
-            mustChangePassword: true
-          });
-        }
+      const initialEmail = (process.env["OWNER_INITIAL_EMAIL"]?.trim() || "autocaresrehene.es@gmail.com").toLowerCase();
+      const initialPassword = process.env["OWNER_INITIAL_PASSWORD"] || "ABzaki@123";
+      const existing = await db.select().from(users2).where(eq(users2.email, initialEmail)).limit(1);
+      if (existing.length === 0) {
+        await db.insert(users2).values({
+          email: initialEmail,
+          name: "Owner",
+          passwordHash: hashPassword(initialPassword),
+          role: "owner",
+          mustChangePassword: false
+        });
+      } else {
+        await db.update(users2).set({
+          passwordHash: hashPassword(initialPassword),
+          role: "owner"
+        }).where(eq(users2.email, initialEmail));
       }
     })().catch((err) => {
       bootstrapPromise = null;
