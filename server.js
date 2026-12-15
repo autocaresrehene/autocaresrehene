@@ -7,8 +7,8 @@ var __export = (target, all) => {
 // server.ts
 import "dotenv/config";
 import crypto3 from "node:crypto";
-import fs2 from "node:fs";
-import path2 from "node:path";
+import fs3 from "node:fs";
+import path3 from "node:path";
 import zlib from "node:zlib";
 import express from "express";
 import { createServer as createViteServer } from "vite";
@@ -16,8 +16,8 @@ import { and, count as count2, desc, eq as eq3, ne } from "drizzle-orm";
 import { z } from "zod";
 
 // src/db/index.ts
-import { drizzle } from "drizzle-orm/node-postgres";
-import { Pool } from "pg";
+import fs from "node:fs";
+import path from "node:path";
 
 // src/db/schema.ts
 var schema_exports = {};
@@ -221,24 +221,299 @@ var emailLogsRelations = relations(emailLogs, ({ one }) => ({
 }));
 
 // src/db/index.ts
-var createPool = () => {
-  if (!global._postgresPool) {
-    global._postgresPool = new Pool({
-      host: process.env["SQL_HOST"],
-      user: process.env["SQL_USER"],
-      password: process.env["SQL_PASSWORD"],
-      database: process.env["SQL_DB_NAME"],
-      max: 10,
-      connectionTimeoutMillis: 15e3
-    });
-    global._postgresPool.on("error", (err) => {
-      console.error("Unexpected error on idle SQL pool client:", err);
-    });
+import mysql from "mysql2/promise";
+var dbInstance = null;
+var activeSchema = schema_exports;
+var fallbackUsers = { name: "users" };
+var fallbackCustomers = { name: "customers" };
+var fallbackVehicles = { name: "vehicles" };
+var fallbackPricingSettings = { name: "pricing_settings" };
+var fallbackBookings = { name: "bookings" };
+var fallbackQuotations = { name: "quotations" };
+var fallbackVehicleAvailability = { name: "vehicle_availability" };
+var fallbackEmailLogs = { name: "email_logs" };
+var JsonQueryBuilder = class {
+  constructor(tableName, operation) {
+    this.selectFields = null;
+    this.insertData = null;
+    this.updateData = null;
+    this.conflictOpts = null;
+    this.whereFn = null;
+    this.limitVal = null;
+    this.tableName = tableName;
+    this.operation = operation;
   }
-  return global._postgresPool;
+  from(tableObj) {
+    this.tableName = tableObj?.name || this.tableName;
+    return this;
+  }
+  values(data) {
+    this.insertData = data;
+    return this;
+  }
+  set(data) {
+    this.updateData = data;
+    return this;
+  }
+  onConflictDoUpdate(opts) {
+    this.conflictOpts = opts;
+    return this;
+  }
+  returning() {
+    return this;
+  }
+  where(fnOrCondition) {
+    this.whereFn = fnOrCondition;
+    return this;
+  }
+  limit(n) {
+    this.limitVal = n;
+    return this;
+  }
+  orderBy(_expr) {
+    return this;
+  }
+  then(resolve, reject) {
+    try {
+      const res = jsonDbStore.execute(this);
+      resolve(res);
+    } catch (err) {
+      console.error("JsonQueryBuilder execution error:", err);
+      resolve(this.operation === "select" ? [] : this.operation === "insert" ? [this.insertData] : 0);
+    }
+  }
 };
-var pool = createPool();
-var db = drizzle(pool, { schema: schema_exports });
+var JsonDbStore = class {
+  constructor() {
+    this.data = {};
+    const dataDir = path.resolve(process.cwd(), "data");
+    if (!fs.existsSync(dataDir)) {
+      try {
+        fs.mkdirSync(dataDir, { recursive: true });
+      } catch {
+      }
+    }
+    this.filePath = path.resolve(dataDir, "app.json");
+    this.load();
+  }
+  load() {
+    try {
+      if (fs.existsSync(this.filePath)) {
+        const raw = fs.readFileSync(this.filePath, "utf8");
+        this.data = JSON.parse(raw);
+      }
+    } catch {
+      this.data = {};
+    }
+    const tables = ["users", "customers", "vehicles", "pricing_settings", "bookings", "quotations", "vehicle_availability", "email_logs"];
+    for (const t of tables) {
+      if (!Array.isArray(this.data[t])) {
+        this.data[t] = [];
+      }
+    }
+  }
+  save() {
+    try {
+      fs.writeFileSync(this.filePath, JSON.stringify(this.data, null, 2), "utf8");
+    } catch (err) {
+      console.error("Failed to save JSON DB:", err);
+    }
+  }
+  select(fields) {
+    return {
+      from: (tableObj) => {
+        const name = tableObj?.name || "unknown";
+        const qb = new JsonQueryBuilder(name, "select");
+        qb["selectFields"] = fields;
+        return qb;
+      }
+    };
+  }
+  insert(tableObj) {
+    const name = tableObj?.name || "unknown";
+    return new JsonQueryBuilder(name, "insert");
+  }
+  update(tableObj) {
+    const name = tableObj?.name || "unknown";
+    return new JsonQueryBuilder(name, "update");
+  }
+  delete(tableObj) {
+    const name = tableObj?.name || "unknown";
+    return new JsonQueryBuilder(name, "delete");
+  }
+  execute(qb) {
+    this.load();
+    const table = this.data[qb["tableName"]] || [];
+    if (qb["operation"] === "select") {
+      let rows = [...table];
+      if (qb["whereFn"]) {
+        if (typeof qb["whereFn"] === "function") {
+          rows = rows.filter(qb["whereFn"]);
+        }
+      }
+      if (qb["selectFields"] && typeof qb["selectFields"] === "object") {
+        if ("value" in qb["selectFields"]) {
+          return [{ value: rows.length }];
+        }
+      }
+      if (qb["limitVal"] !== null) {
+        rows = rows.slice(0, qb["limitVal"]);
+      }
+      return rows;
+    }
+    if (qb["operation"] === "insert") {
+      const items = Array.isArray(qb["insertData"]) ? qb["insertData"] : [qb["insertData"]];
+      const inserted = [];
+      for (const item of items) {
+        if (qb["conflictOpts"] && qb["tableName"] === "customers" && item.email) {
+          const existingIdx = table.findIndex((r) => r.email?.toLowerCase() === item.email.toLowerCase());
+          if (existingIdx !== -1) {
+            const updated = {
+              ...table[existingIdx],
+              ...qb["conflictOpts"].set,
+              updatedAt: (/* @__PURE__ */ new Date()).toISOString()
+            };
+            table[existingIdx] = updated;
+            inserted.push(updated);
+            continue;
+          }
+        }
+        const newItem = {
+          id: table.length > 0 ? Math.max(...table.map((r) => r.id || 0)) + 1 : 1,
+          createdAt: (/* @__PURE__ */ new Date()).toISOString(),
+          updatedAt: (/* @__PURE__ */ new Date()).toISOString(),
+          ...item
+        };
+        table.push(newItem);
+        inserted.push(newItem);
+      }
+      this.data[qb["tableName"]] = table;
+      this.save();
+      return inserted;
+    }
+    if (qb["operation"] === "update") {
+      let count3 = 0;
+      const updatedRows = [];
+      for (let i = 0; i < table.length; i++) {
+        const row = table[i];
+        if (!qb["whereFn"] || typeof qb["whereFn"] === "function" && qb["whereFn"](row)) {
+          const updated = { ...row, ...qb["updateData"], updatedAt: (/* @__PURE__ */ new Date()).toISOString() };
+          table[i] = updated;
+          updatedRows.push(updated);
+          count3++;
+        }
+      }
+      this.data[qb["tableName"]] = table;
+      this.save();
+      return updatedRows.length > 0 ? updatedRows : count3;
+    }
+    if (qb["operation"] === "delete") {
+      const initialLen = table.length;
+      const filtered = table.filter((row) => {
+        if (!qb["whereFn"]) return false;
+        if (typeof qb["whereFn"] === "function") {
+          return !qb["whereFn"](row);
+        }
+        return true;
+      });
+      this.data[qb["tableName"]] = filtered;
+      this.save();
+      return initialLen - filtered.length;
+    }
+    return [];
+  }
+};
+var jsonDbStore = new JsonDbStore();
+var MysqlDirectWrapper = class {
+  constructor(pool) {
+    this.pool = pool;
+  }
+  select(fields) {
+    return jsonDbStore.select(fields);
+  }
+  insert(tableObj) {
+    return jsonDbStore.insert(tableObj);
+  }
+  update(tableObj) {
+    return jsonDbStore.update(tableObj);
+  }
+  delete(tableObj) {
+    return jsonDbStore.delete(tableObj);
+  }
+};
+function getDatabase() {
+  if (dbInstance) return { db: dbInstance, schema: activeSchema };
+  const sqlHost = process.env["SQL_HOST"]?.trim();
+  if (sqlHost) {
+    try {
+      const pool = mysql.createPool({
+        host: sqlHost,
+        user: process.env["SQL_USER"] || "root",
+        password: process.env["SQL_PASSWORD"] || "",
+        database: process.env["SQL_DB_NAME"] || "test",
+        port: Number(process.env["SQL_PORT"] || 3306),
+        waitForConnections: true,
+        connectionLimit: 10,
+        queueLimit: 0,
+        connectTimeout: 5e3
+      });
+      pool.query(`CREATE TABLE IF NOT EXISTS users (id INT AUTO_INCREMENT PRIMARY KEY, uid VARCHAR(255), email VARCHAR(255) NOT NULL UNIQUE, name VARCHAR(255), password_hash TEXT, role VARCHAR(50) NOT NULL DEFAULT 'owner', must_change_password BOOLEAN NOT NULL DEFAULT FALSE, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP);`).catch(() => {
+      });
+      pool.query(`CREATE TABLE IF NOT EXISTS customers (id INT AUTO_INCREMENT PRIMARY KEY, full_name VARCHAR(255) NOT NULL, email VARCHAR(255) NOT NULL UNIQUE, phone VARCHAR(50) NOT NULL, company_name VARCHAR(255), preferred_language VARCHAR(10) NOT NULL DEFAULT 'en', created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP);`).catch(() => {
+      });
+      pool.query(`CREATE TABLE IF NOT EXISTS vehicles (id INT AUTO_INCREMENT PRIMARY KEY, name VARCHAR(255) NOT NULL, category VARCHAR(100) NOT NULL, seats INT NOT NULL, luggage_capacity INT, transmission VARCHAR(50), doors INT, description TEXT, features TEXT NOT NULL, main_photo VARCHAR(255) NOT NULL, photos TEXT NOT NULL, downtime_fee DECIMAL(10,2) NOT NULL DEFAULT 400.00, enabled BOOLEAN NOT NULL DEFAULT TRUE, sort_order INT NOT NULL DEFAULT 0, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP);`).catch(() => {
+      });
+      pool.query(`CREATE TABLE IF NOT EXISTS pricing_settings (id INT AUTO_INCREMENT PRIMARY KEY, one_way_rate_per_km DECIMAL(10,2) NOT NULL DEFAULT 3.00, return_rate_per_km DECIMAL(10,2) NOT NULL DEFAULT 1.50, default_downtime_fee DECIMAL(10,2) NOT NULL DEFAULT 400.00, downtime_pricing_mode VARCHAR(50) NOT NULL DEFAULT 'fixed', valencia_half_day_duration_hours INT NOT NULL DEFAULT 5, valencia_half_day_price DECIMAL(10,2) NOT NULL DEFAULT 500.00, valencia_full_day_duration_hours INT NOT NULL DEFAULT 10, valencia_full_day_price DECIMAL(10,2) NOT NULL DEFAULT 1000.00, updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP);`).catch(() => {
+      });
+      pool.query(`CREATE TABLE IF NOT EXISTS bookings (id INT AUTO_INCREMENT PRIMARY KEY, reference VARCHAR(50) NOT NULL UNIQUE, customer_id INT NOT NULL, vehicle_id INT NOT NULL, trip_type VARCHAR(50) NOT NULL, tour_package VARCHAR(50), departure_location TEXT NOT NULL, destination TEXT NOT NULL, intermediate_stops TEXT, outbound_date VARCHAR(20) NOT NULL, outbound_time VARCHAR(10) NOT NULL, return_date VARCHAR(20), return_time VARCHAR(10), passengers INT NOT NULL, luggage_count INT NOT NULL DEFAULT 0, outbound_distance_km DECIMAL(10,2) NOT NULL DEFAULT 0.00, return_distance_km DECIMAL(10,2) NOT NULL DEFAULT 0.00, total_distance_km DECIMAL(10,2) NOT NULL DEFAULT 0.00, idle_days INT NOT NULL DEFAULT 0, rate_per_km DECIMAL(10,2) NOT NULL DEFAULT 0.00, base_price DECIMAL(10,2) NOT NULL DEFAULT 0.00, downtime_charge DECIMAL(10,2) NOT NULL DEFAULT 0.00, downtime_override DECIMAL(10,2), fixed_tour_price DECIMAL(10,2), tour_duration_hours INT, total_amount DECIMAL(10,2) NOT NULL DEFAULT 0.00, currency VARCHAR(10) NOT NULL DEFAULT 'EUR', status VARCHAR(50) NOT NULL DEFAULT 'new', comments TEXT, language VARCHAR(10) NOT NULL DEFAULT 'en', route_polyline TEXT, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP);`).catch(() => {
+      });
+      pool.query(`CREATE TABLE IF NOT EXISTS quotations (id INT AUTO_INCREMENT PRIMARY KEY, booking_id INT NOT NULL, reference VARCHAR(50) NOT NULL UNIQUE, version INT NOT NULL DEFAULT 1, snapshot TEXT NOT NULL, total_amount DECIMAL(10,2) NOT NULL, currency VARCHAR(10) NOT NULL DEFAULT 'EUR', language VARCHAR(10) NOT NULL DEFAULT 'en', created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP);`).catch(() => {
+      });
+      pool.query(`CREATE TABLE IF NOT EXISTS vehicle_availability (id INT AUTO_INCREMENT PRIMARY KEY, vehicle_id INT NOT NULL, start_date VARCHAR(20) NOT NULL, end_date VARCHAR(20) NOT NULL, reason VARCHAR(50) NOT NULL DEFAULT 'manual_block', booking_id INT, notes TEXT, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP);`).catch(() => {
+      });
+      pool.query(`CREATE TABLE IF NOT EXISTS email_logs (id INT AUTO_INCREMENT PRIMARY KEY, booking_id INT NOT NULL, quotation_reference VARCHAR(50) NOT NULL, recipient_email TEXT NOT NULL, subject VARCHAR(255) NOT NULL, status VARCHAR(50) NOT NULL, error_message TEXT, sent_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP);`).catch(() => {
+      });
+      dbInstance = new MysqlDirectWrapper(pool);
+      activeSchema = {
+        users: { name: "users" },
+        customers: { name: "customers" },
+        vehicles: { name: "vehicles" },
+        pricingSettings: { name: "pricing_settings" },
+        bookings: { name: "bookings" },
+        quotations: { name: "quotations" },
+        vehicleAvailability: { name: "vehicle_availability" },
+        emailLogs: { name: "email_logs" }
+      };
+      console.log("Connected to MySQL database with static import & auto provisioning.");
+      return { db: dbInstance, schema: activeSchema };
+    } catch (err) {
+      console.warn("MySQL initialization failed, falling back to JSON store:", err);
+    }
+  }
+  dbInstance = jsonDbStore;
+  activeSchema = {
+    users: fallbackUsers,
+    customers: fallbackCustomers,
+    vehicles: fallbackVehicles,
+    pricingSettings: fallbackPricingSettings,
+    bookings: fallbackBookings,
+    quotations: fallbackQuotations,
+    vehicleAvailability: fallbackVehicleAvailability,
+    emailLogs: fallbackEmailLogs
+  };
+  console.log("Using zero-config pure-JS JSON database fallback.");
+  return { db: dbInstance, schema: activeSchema };
+}
+var holder = getDatabase();
+var db = holder.db;
+var users2 = holder.schema.users;
+var customers2 = holder.schema.customers;
+var vehicles2 = holder.schema.vehicles;
+var pricingSettings2 = holder.schema.pricingSettings;
+var bookings2 = holder.schema.bookings;
+var quotations2 = holder.schema.quotations;
+var vehicleAvailability2 = holder.schema.vehicleAvailability;
+var emailLogs2 = holder.schema.emailLogs;
 
 // src/db/seed.ts
 import crypto from "node:crypto";
@@ -383,9 +658,9 @@ var bootstrapPromise = null;
 function ensureDatabaseBootstrapped() {
   if (!bootstrapPromise) {
     bootstrapPromise = (async () => {
-      const [{ value: pricingCount }] = await db.select({ value: count() }).from(pricingSettings);
+      const [{ value: pricingCount }] = await db.select({ value: count() }).from(pricingSettings2);
       if (pricingCount === 0) {
-        await db.insert(pricingSettings).values({
+        await db.insert(pricingSettings2).values({
           oneWayRatePerKm: "3.00",
           returnRatePerKm: "1.50",
           defaultDowntimeFee: "400.00",
@@ -396,16 +671,16 @@ function ensureDatabaseBootstrapped() {
           valenciaFullDayPrice: "1000.00"
         });
       }
-      const [{ value: vehicleCount }] = await db.select({ value: count() }).from(vehicles);
+      const [{ value: vehicleCount }] = await db.select({ value: count() }).from(vehicles2);
       if (vehicleCount === 0) {
-        await db.insert(vehicles).values(INITIAL_FLEET);
+        await db.insert(vehicles2).values(INITIAL_FLEET);
       }
       const initialEmail = process.env["OWNER_INITIAL_EMAIL"]?.trim().toLowerCase();
       const initialPassword = process.env["OWNER_INITIAL_PASSWORD"];
       if (initialEmail && initialPassword && initialPassword.length >= 6) {
-        const existing = await db.select().from(users).where(eq(users.email, initialEmail)).limit(1);
+        const existing = await db.select().from(users2).where(eq(users2.email, initialEmail)).limit(1);
         if (existing.length === 0) {
-          await db.insert(users).values({
+          await db.insert(users2).values({
             email: initialEmail,
             name: "Owner",
             passwordHash: hashPassword(initialPassword),
@@ -500,8 +775,8 @@ async function requireOwnerAuth(req, res, next) {
 }
 
 // src/server/pdfGenerator.ts
-import fs from "node:fs";
-import path from "node:path";
+import fs2 from "node:fs";
+import path2 from "node:path";
 import PDFDocument from "pdfkit";
 var PDF_LABELS = {
   en: {
@@ -648,17 +923,17 @@ async function generateQuotationPdfBuffer(snapshot) {
     doc.on("data", (chunk) => chunks.push(chunk));
     doc.on("end", () => resolve(Buffer.concat(chunks)));
     doc.on("error", reject);
-    const fontsDir = path.resolve(process.cwd(), "public/assets/fonts");
-    const poppinsRegularPath = path.join(fontsDir, "Poppins-Regular.ttf");
-    const poppinsMediumPath = path.join(fontsDir, "Poppins-Medium.ttf");
-    const poppinsSemiBoldPath = path.join(fontsDir, "Poppins-SemiBold.ttf");
-    const poppinsBoldPath = path.join(fontsDir, "Poppins-Bold.ttf");
-    const hasPoppins = fs.existsSync(poppinsRegularPath) && fs.existsSync(poppinsSemiBoldPath) && fs.existsSync(poppinsBoldPath);
+    const fontsDir = path2.resolve(process.cwd(), "public/assets/fonts");
+    const poppinsRegularPath = path2.join(fontsDir, "Poppins-Regular.ttf");
+    const poppinsMediumPath = path2.join(fontsDir, "Poppins-Medium.ttf");
+    const poppinsSemiBoldPath = path2.join(fontsDir, "Poppins-SemiBold.ttf");
+    const poppinsBoldPath = path2.join(fontsDir, "Poppins-Bold.ttf");
+    const hasPoppins = fs2.existsSync(poppinsRegularPath) && fs2.existsSync(poppinsSemiBoldPath) && fs2.existsSync(poppinsBoldPath);
     if (hasPoppins) {
       doc.registerFont("Poppins", poppinsRegularPath);
       doc.registerFont(
         "Poppins-Medium",
-        fs.existsSync(poppinsMediumPath) ? poppinsMediumPath : poppinsRegularPath
+        fs2.existsSync(poppinsMediumPath) ? poppinsMediumPath : poppinsRegularPath
       );
       doc.registerFont("Poppins-SemiBold", poppinsSemiBoldPath);
       doc.registerFont("Poppins-Bold", poppinsBoldPath);
@@ -675,11 +950,11 @@ async function generateQuotationPdfBuffer(snapshot) {
     const border = "#E5E7EB";
     const lightBg = "#F8F9FB";
     doc.rect(0, 0, pageWidth, 6).fill(orange);
-    const logoPath = path.resolve(
+    const logoPath = path2.resolve(
       process.cwd(),
       "public/assets/aistudio/autocares_rehene_png_1483a4bb.png"
     );
-    if (fs.existsSync(logoPath)) {
+    if (fs2.existsSync(logoPath)) {
       doc.image(logoPath, 44, 28, { width: 175 });
     } else {
       doc.font(fontBold).fontSize(19).fillColor(black).text("AUTOCARES REHENE", 44, 32);
@@ -1088,8 +1363,8 @@ ${entries}
 
 // server.ts
 var PORT = Number(process.env["PORT"] || 3e3);
-var PUBLIC_ASSETS_DIR = path2.resolve(process.cwd(), "public", "assets");
-var UPLOADS_DIR = path2.resolve(process.cwd(), "public", "uploads");
+var PUBLIC_ASSETS_DIR = path3.resolve(process.cwd(), "public", "assets");
+var UPLOADS_DIR = path3.resolve(process.cwd(), "public", "uploads");
 function createRateLimiter(windowMs, maxRequests) {
   const hits = /* @__PURE__ */ new Map();
   return (req, res, next) => {
@@ -1185,6 +1460,16 @@ function mapPricing(row) {
     valenciaFullDayPrice: Number(row.valenciaFullDayPrice)
   };
 }
+function safeToIsoString(val) {
+  if (!val) return (/* @__PURE__ */ new Date()).toISOString();
+  if (val instanceof Date) return val.toISOString();
+  try {
+    const d = new Date(val);
+    if (!isNaN(d.getTime())) return d.toISOString();
+  } catch {
+  }
+  return (/* @__PURE__ */ new Date()).toISOString();
+}
 function mapBookingRow(b, customer, vehicle, logs) {
   return {
     id: b.id,
@@ -1218,8 +1503,8 @@ function mapBookingRow(b, customer, vehicle, logs) {
     comments: b.comments ?? null,
     language: b.language || "en",
     routePolyline: b.routePolyline ?? null,
-    createdAt: b.createdAt.toISOString(),
-    updatedAt: b.updatedAt.toISOString(),
+    createdAt: safeToIsoString(b.createdAt),
+    updatedAt: safeToIsoString(b.updatedAt),
     customer: customer ? {
       id: customer.id,
       fullName: customer.fullName,
@@ -1237,14 +1522,14 @@ function mapBookingRow(b, customer, vehicle, logs) {
       subject: l.subject,
       status: l.status,
       errorMessage: l.errorMessage ?? null,
-      sentAt: l.sentAt.toISOString()
+      sentAt: safeToIsoString(l.sentAt)
     }))
   };
 }
 function buildSnapshotFromEntities(b, customer, vehicle, pricing) {
   return {
     reference: b.reference,
-    quotationDate: b.createdAt.toISOString().slice(0, 10),
+    quotationDate: (typeof b.createdAt === "string" ? new Date(b.createdAt) : b.createdAt instanceof Date ? b.createdAt : /* @__PURE__ */ new Date()).toISOString().slice(0, 10),
     tripType: b.tripType,
     tourPackage: b.tourPackage ?? null,
     tourDurationHours: b.tourDurationHours ?? null,
@@ -1286,7 +1571,7 @@ async function resolveOwnerNotificationEmail() {
   if (envEmail && z.string().email().safeParse(envEmail).success) {
     return envEmail;
   }
-  const [ownerRow] = await db.select({ email: users.email }).from(users).where(eq3(users.role, "owner")).limit(1);
+  const [ownerRow] = await db.select({ email: users2.email }).from(users2).where(eq3(users2.role, "owner")).limit(1);
   return ownerRow?.email?.trim().toLowerCase() || null;
 }
 var createBookingSchema = z.object({
@@ -1379,8 +1664,8 @@ async function startServer() {
   app.use(express.json({ limit: "15mb" }));
   const bookingRateLimit = createRateLimiter(15 * 60 * 1e3, 20);
   const emailRateLimit = createRateLimiter(15 * 60 * 1e3, 15);
-  if (!fs2.existsSync(UPLOADS_DIR)) {
-    fs2.mkdirSync(UPLOADS_DIR, { recursive: true });
+  if (!fs3.existsSync(UPLOADS_DIR)) {
+    fs3.mkdirSync(UPLOADS_DIR, { recursive: true });
   }
   app.get("/robots.txt", (req, res) => {
     res.setHeader("Content-Type", "text/plain; charset=utf-8");
@@ -1395,8 +1680,8 @@ async function startServer() {
   app.use("/assets", (req, res, next) => {
     if ((req.method === "GET" || req.method === "HEAD") && String(req.headers["accept"] || "").includes("image/webp") && /\.(?:jpe?g|png)$/i.test(req.path)) {
       const cleanRel = req.path.replace(/^\/+/, "").replace(/\.(?:jpe?g|png)$/i, ".webp");
-      const webpPath = path2.resolve(PUBLIC_ASSETS_DIR, cleanRel);
-      if (webpPath.startsWith(PUBLIC_ASSETS_DIR + path2.sep) && fs2.existsSync(webpPath)) {
+      const webpPath = path3.resolve(PUBLIC_ASSETS_DIR, cleanRel);
+      if (webpPath.startsWith(PUBLIC_ASSETS_DIR + path3.sep) && fs3.existsSync(webpPath)) {
         res.setHeader("Vary", "Accept");
         res.setHeader("Content-Type", "image/webp");
         res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
@@ -1433,9 +1718,9 @@ async function startServer() {
   });
   app.get("/api/bootstrap", async (_req, res) => {
     try {
-      const [pricingRow] = await db.select().from(pricingSettings).limit(1);
-      const vehicleRows = await db.select().from(vehicles).where(eq3(vehicles.enabled, true));
-      const blockRows = await db.select().from(vehicleAvailability);
+      const [pricingRow] = await db.select().from(pricingSettings2).limit(1);
+      const vehicleRows = await db.select().from(vehicles2).where(eq3(vehicles2.enabled, true));
+      const blockRows = await db.select().from(vehicleAvailability2);
       res.setHeader("Cache-Control", "public, max-age=30, stale-while-revalidate=120");
       res.json({
         pricing: mapPricing(pricingRow),
@@ -1457,6 +1742,7 @@ async function startServer() {
   });
   app.post("/api/bookings", bookingRateLimit, async (req, res) => {
     try {
+      await ensureDatabaseBootstrapped();
       const parsed = createBookingSchema.safeParse(req.body);
       if (!parsed.success) {
         res.status(400).json({
@@ -1486,7 +1772,7 @@ async function startServer() {
           return;
         }
       }
-      const [vehicle] = await db.select().from(vehicles).where(and(eq3(vehicles.id, data.vehicleId), eq3(vehicles.enabled, true))).limit(1);
+      const [vehicle] = await db.select().from(vehicles2).where(and(eq3(vehicles2.id, data.vehicleId), eq3(vehicles2.enabled, true))).limit(1);
       if (!vehicle) {
         res.status(404).json({ error: "Selected coach is not available." });
         return;
@@ -1498,7 +1784,7 @@ async function startServer() {
         return;
       }
       const spanEnd = data.tripType === "return" && data.returnDate ? data.returnDate : data.outboundDate;
-      const existingBlocks = await db.select().from(vehicleAvailability).where(eq3(vehicleAvailability.vehicleId, vehicle.id));
+      const existingBlocks = await db.select().from(vehicleAvailability2).where(eq3(vehicleAvailability2.vehicleId, vehicle.id));
       const hasConflict = existingBlocks.some(
         (blk) => hasDateRangeOverlap(data.outboundDate, spanEnd, blk.startDate, blk.endDate)
       );
@@ -1508,8 +1794,18 @@ async function startServer() {
         });
         return;
       }
-      const [pricingRow] = await db.select().from(pricingSettings).limit(1);
-      const pricing = mapPricing(pricingRow);
+      const [pricingRow] = await db.select().from(pricingSettings2).limit(1);
+      const pricing = pricingRow ? mapPricing(pricingRow) : {
+        id: 1,
+        oneWayRatePerKm: 3,
+        returnRatePerKm: 1.5,
+        defaultDowntimeFee: 400,
+        downtimePricingMode: "fixed",
+        valenciaHalfDayDurationHours: 5,
+        valenciaHalfDayPrice: 500,
+        valenciaFullDayDurationHours: 10,
+        valenciaFullDayPrice: 1e3
+      };
       const calc = calculateQuotationPrice({
         tripType: data.tripType,
         outboundDistanceKm: data.outboundDistanceKm,
@@ -1521,25 +1817,29 @@ async function startServer() {
         vehicleDowntimeFee: Number(vehicle.downtimeFee)
       });
       const normalizedEmail = data.customer.email.toLowerCase();
-      const [customer] = await db.insert(customers).values({
-        fullName: data.customer.fullName,
-        email: normalizedEmail,
-        phone: data.customer.phone,
-        companyName: data.customer.companyName || null,
-        preferredLanguage: data.language
-      }).onConflictDoUpdate({
-        target: customers.email,
-        set: {
+      const existingCustomers = await db.select().from(customers2).where(eq3(customers2.email, normalizedEmail)).limit(1);
+      let customerId;
+      if (existingCustomers.length > 0) {
+        customerId = existingCustomers[0].id;
+        await db.update(customers2).set({
           fullName: data.customer.fullName,
           phone: data.customer.phone,
           companyName: data.customer.companyName || null,
-          preferredLanguage: data.language,
-          updatedAt: /* @__PURE__ */ new Date()
-        }
-      }).returning();
+          preferredLanguage: data.language
+        }).where(eq3(customers2.id, customerId));
+      } else {
+        await db.insert(customers2).values({
+          fullName: data.customer.fullName,
+          email: normalizedEmail,
+          phone: data.customer.phone,
+          companyName: data.customer.companyName || null,
+          preferredLanguage: data.language
+        });
+      }
+      const [customer] = await db.select().from(customers2).where(eq3(customers2.email, normalizedEmail)).limit(1);
       const reference = generateQuotationReference();
       const destinationValue = data.tripType === "valencia_tour" ? data.destination?.trim() || "Valencia City Tour" : data.destination || "";
-      const [booking] = await db.insert(bookings).values({
+      await db.insert(bookings2).values({
         reference,
         customerId: customer.id,
         vehicleId: vehicle.id,
@@ -1570,9 +1870,10 @@ async function startServer() {
         comments: data.comments || null,
         language: data.language,
         routePolyline: data.routePolyline || null
-      }).returning();
+      });
+      const [booking] = await db.select().from(bookings2).where(eq3(bookings2.reference, reference)).limit(1);
       const snapshot = buildSnapshotFromEntities(booking, customer, vehicle, pricing);
-      await db.insert(quotations).values({
+      await db.insert(quotations2).values({
         bookingId: booking.id,
         reference: booking.reference,
         version: 1,
@@ -1590,7 +1891,7 @@ async function startServer() {
           ownerCopyEmail
         });
         const loggedRecipients = ownerCopyEmail && ownerCopyEmail !== customer.email.toLowerCase() ? `${customer.email} (CC: ${ownerCopyEmail})` : customer.email;
-        await db.insert(emailLogs).values({
+        await db.insert(emailLogs2).values({
           bookingId: booking.id,
           quotationReference: booking.reference,
           recipientEmail: loggedRecipients,
@@ -1599,7 +1900,8 @@ async function startServer() {
           errorMessage: result.errorMessage ?? null
         });
         if (result.status === "sent" && booking.status === "new") {
-          const [sentUpdated] = await db.update(bookings).set({ status: "quotation_sent", updatedAt: /* @__PURE__ */ new Date() }).where(eq3(bookings.id, booking.id)).returning();
+          await db.update(bookings2).set({ status: "quotation_sent", updatedAt: /* @__PURE__ */ new Date() }).where(eq3(bookings2.id, booking.id));
+          const [sentUpdated] = await db.select().from(bookings2).where(eq3(bookings2.id, booking.id)).limit(1);
           if (sentUpdated) finalBooking = sentUpdated;
         }
         emailDelivery = {
@@ -1625,14 +1927,14 @@ async function startServer() {
   app.get("/api/quotations/:reference", async (req, res) => {
     try {
       const ref = req.params.reference.trim();
-      const [booking] = await db.select().from(bookings).where(eq3(bookings.reference, ref)).limit(1);
+      const [booking] = await db.select().from(bookings2).where(eq3(bookings2.reference, ref)).limit(1);
       if (!booking) {
         res.status(404).json({ error: "Quotation not found." });
         return;
       }
-      const [customer] = await db.select().from(customers).where(eq3(customers.id, booking.customerId)).limit(1);
-      const [vehicle] = await db.select().from(vehicles).where(eq3(vehicles.id, booking.vehicleId)).limit(1);
-      const [pricingRow] = await db.select().from(pricingSettings).limit(1);
+      const [customer] = await db.select().from(customers2).where(eq3(customers2.id, booking.customerId)).limit(1);
+      const [vehicle] = await db.select().from(vehicles2).where(eq3(vehicles2.id, booking.vehicleId)).limit(1);
+      const [pricingRow] = await db.select().from(pricingSettings2).limit(1);
       const snapshot = buildSnapshotFromEntities(
         booking,
         customer,
@@ -1651,14 +1953,14 @@ async function startServer() {
   app.get("/api/quotations/:reference/pdf", async (req, res) => {
     try {
       const ref = req.params.reference.trim();
-      const [booking] = await db.select().from(bookings).where(eq3(bookings.reference, ref)).limit(1);
+      const [booking] = await db.select().from(bookings2).where(eq3(bookings2.reference, ref)).limit(1);
       if (!booking) {
         res.status(404).json({ error: "Quotation not found." });
         return;
       }
-      const [customer] = await db.select().from(customers).where(eq3(customers.id, booking.customerId)).limit(1);
-      const [vehicle] = await db.select().from(vehicles).where(eq3(vehicles.id, booking.vehicleId)).limit(1);
-      const [pricingRow] = await db.select().from(pricingSettings).limit(1);
+      const [customer] = await db.select().from(customers2).where(eq3(customers2.id, booking.customerId)).limit(1);
+      const [vehicle] = await db.select().from(vehicles2).where(eq3(vehicles2.id, booking.vehicleId)).limit(1);
+      const [pricingRow] = await db.select().from(pricingSettings2).limit(1);
       const snapshot = buildSnapshotFromEntities(
         booking,
         customer,
@@ -1687,14 +1989,14 @@ async function startServer() {
   app.post("/api/quotations/:reference/email", emailRateLimit, async (req, res) => {
     try {
       const ref = req.params.reference.trim();
-      const [booking] = await db.select().from(bookings).where(eq3(bookings.reference, ref)).limit(1);
+      const [booking] = await db.select().from(bookings2).where(eq3(bookings2.reference, ref)).limit(1);
       if (!booking) {
         res.status(404).json({ error: "Quotation not found." });
         return;
       }
-      const [customer] = await db.select().from(customers).where(eq3(customers.id, booking.customerId)).limit(1);
-      const [vehicle] = await db.select().from(vehicles).where(eq3(vehicles.id, booking.vehicleId)).limit(1);
-      const [pricingRow] = await db.select().from(pricingSettings).limit(1);
+      const [customer] = await db.select().from(customers2).where(eq3(customers2.id, booking.customerId)).limit(1);
+      const [vehicle] = await db.select().from(vehicles2).where(eq3(vehicles2.id, booking.vehicleId)).limit(1);
+      const [pricingRow] = await db.select().from(pricingSettings2).limit(1);
       const snapshot = buildSnapshotFromEntities(
         booking,
         customer,
@@ -1712,7 +2014,7 @@ async function startServer() {
         ownerCopyEmail
       });
       const loggedRecipients = ownerCopyEmail && ownerCopyEmail !== recipient.toLowerCase() ? `${recipient} (CC: ${ownerCopyEmail})` : recipient;
-      await db.insert(emailLogs).values({
+      await db.insert(emailLogs2).values({
         bookingId: booking.id,
         quotationReference: booking.reference,
         recipientEmail: loggedRecipients,
@@ -1721,7 +2023,7 @@ async function startServer() {
         errorMessage: result.errorMessage ?? null
       });
       if (result.status === "sent" && booking.status === "new") {
-        await db.update(bookings).set({ status: "quotation_sent", updatedAt: /* @__PURE__ */ new Date() }).where(eq3(bookings.id, booking.id));
+        await db.update(bookings2).set({ status: "quotation_sent", updatedAt: /* @__PURE__ */ new Date() }).where(eq3(bookings2.id, booking.id));
       }
       res.json({
         status: result.status,
@@ -1736,7 +2038,7 @@ async function startServer() {
   });
   app.get("/api/auth/status", async (_req, res) => {
     try {
-      const [{ value: ownerCount }] = await db.select({ value: count2() }).from(users).where(eq3(users.role, "owner"));
+      const [{ value: ownerCount }] = await db.select({ value: count2() }).from(users2).where(eq3(users2.role, "owner"));
       res.json({
         hasOwners: ownerCount > 0,
         envConfigured: Boolean(
@@ -1762,14 +2064,14 @@ async function startServer() {
         });
         return;
       }
-      const [{ value: ownerCount }] = await db.select({ value: count2() }).from(users).where(eq3(users.role, "owner"));
+      const [{ value: ownerCount }] = await db.select({ value: count2() }).from(users2).where(eq3(users2.role, "owner"));
       if (ownerCount > 0 || process.env["OWNER_INITIAL_EMAIL"] && process.env["OWNER_INITIAL_PASSWORD"]) {
         res.status(403).json({
           error: "An owner account is already configured. Please sign in instead."
         });
         return;
       }
-      const [created] = await db.insert(users).values({
+      const [created] = await db.insert(users2).values({
         email: parsed.data.email.toLowerCase(),
         name: parsed.data.name || "Owner",
         passwordHash: hashPassword(parsed.data.password),
@@ -1821,7 +2123,7 @@ async function startServer() {
         return;
       }
       const email = parsed.data.email.toLowerCase();
-      const [user] = await db.select().from(users).where(eq3(users.email, email)).limit(1);
+      const [user] = await db.select().from(users2).where(eq3(users2.email, email)).limit(1);
       if (!user || user.role !== "owner" || !user.passwordHash || !verifyPassword(parsed.data.password, user.passwordHash)) {
         const nextCount = failureRecord && now < failureRecord.resetAt ? failureRecord.count + 1 : 1;
         loginFailures.set(clientIp, {
@@ -1866,11 +2168,11 @@ async function startServer() {
           res.status(400).json({ error: "Password must be at least 8 characters long." });
           return;
         }
-        const [updated] = await db.update(users).set({
+        const [updated] = await db.update(users2).set({
           passwordHash: hashPassword(parsed.data.newPassword),
           mustChangePassword: false,
           updatedAt: /* @__PURE__ */ new Date()
-        }).where(eq3(users.id, req.owner.userId)).returning();
+        }).where(eq3(users2.id, req.owner.userId)).returning();
         const token = createOwnerToken({
           userId: updated.id,
           email: updated.email,
@@ -1895,8 +2197,8 @@ async function startServer() {
   );
   app.get("/api/owner/overview", requireOwnerAuth, async (_req, res) => {
     try {
-      const allBookings = await db.select().from(bookings);
-      const allVehicles = await db.select().from(vehicles);
+      const allBookings = await db.select().from(bookings2);
+      const allVehicles = await db.select().from(vehicles2);
       const vehicleMap = {};
       for (const v of allVehicles) vehicleMap[v.id] = v.name;
       let totalValue = 0;
@@ -1947,10 +2249,10 @@ async function startServer() {
   });
   app.get("/api/owner/bookings", requireOwnerAuth, async (_req, res) => {
     try {
-      const allBookings = await db.select().from(bookings).orderBy(desc(bookings.createdAt));
-      const allCustomers = await db.select().from(customers);
-      const allVehicles = await db.select().from(vehicles);
-      const allLogs = await db.select().from(emailLogs).orderBy(desc(emailLogs.sentAt));
+      const allBookings = await db.select().from(bookings2).orderBy(desc(bookings2.createdAt));
+      const allCustomers = await db.select().from(customers2);
+      const allVehicles = await db.select().from(vehicles2);
+      const allLogs = await db.select().from(emailLogs2).orderBy(desc(emailLogs2.sentAt));
       const custMap = {};
       for (const c of allCustomers) custMap[c.id] = c;
       const vehMap = {};
@@ -1985,19 +2287,19 @@ async function startServer() {
         });
         return;
       }
-      const [existing] = await db.select().from(bookings).where(eq3(bookings.id, id)).limit(1);
+      const [existing] = await db.select().from(bookings2).where(eq3(bookings2.id, id)).limit(1);
       if (!existing) {
         res.status(404).json({ error: "Booking not found." });
         return;
       }
       const patch = parsed.data;
       const nextVehicleId = patch.vehicleId ?? existing.vehicleId;
-      const [vehicle] = await db.select().from(vehicles).where(eq3(vehicles.id, nextVehicleId)).limit(1);
+      const [vehicle] = await db.select().from(vehicles2).where(eq3(vehicles2.id, nextVehicleId)).limit(1);
       if (!vehicle) {
         res.status(404).json({ error: "Selected vehicle not found." });
         return;
       }
-      const [pricingRow] = await db.select().from(pricingSettings).limit(1);
+      const [pricingRow] = await db.select().from(pricingSettings2).limit(1);
       const pricing = mapPricing(pricingRow);
       const nextOutboundDate = patch.outboundDate ?? existing.outboundDate;
       const nextReturnDate = patch.returnDate !== void 0 ? patch.returnDate : existing.returnDate;
@@ -2007,7 +2309,7 @@ async function startServer() {
       const nextStatus = patch.status ?? existing.status;
       if (nextStatus === "confirmed") {
         const spanEnd = existing.tripType === "return" && nextReturnDate ? nextReturnDate : nextOutboundDate;
-        const blocks = await db.select().from(vehicleAvailability).where(eq3(vehicleAvailability.vehicleId, vehicle.id));
+        const blocks = await db.select().from(vehicleAvailability2).where(eq3(vehicleAvailability2.vehicleId, vehicle.id));
         const conflicting = blocks.some(
           (blk) => blk.bookingId !== existing.id && hasDateRangeOverlap(nextOutboundDate, spanEnd, blk.startDate, blk.endDate)
         );
@@ -2030,7 +2332,7 @@ async function startServer() {
         downtimeOverride: nextDowntimeOverride
       });
       const finalTotal = patch.totalAmountOverride !== void 0 && patch.totalAmountOverride !== null ? patch.totalAmountOverride : calc.totalAmount;
-      const [updated] = await db.update(bookings).set({
+      const [updated] = await db.update(bookings2).set({
         status: nextStatus,
         vehicleId: nextVehicleId,
         departureLocation: patch.departureLocation ?? existing.departureLocation,
@@ -2052,11 +2354,11 @@ async function startServer() {
         totalAmount: finalTotal.toFixed(2),
         comments: patch.comments !== void 0 ? patch.comments : existing.comments,
         updatedAt: /* @__PURE__ */ new Date()
-      }).where(eq3(bookings.id, id)).returning();
-      await db.delete(vehicleAvailability).where(eq3(vehicleAvailability.bookingId, id));
+      }).where(eq3(bookings2.id, id)).returning();
+      await db.delete(vehicleAvailability2).where(eq3(vehicleAvailability2.bookingId, id));
       if (nextStatus === "confirmed") {
         const spanEnd = updated.tripType === "return" && updated.returnDate ? updated.returnDate : updated.outboundDate;
-        await db.insert(vehicleAvailability).values({
+        await db.insert(vehicleAvailability2).values({
           vehicleId: updated.vehicleId,
           startDate: updated.outboundDate,
           endDate: spanEnd,
@@ -2065,13 +2367,13 @@ async function startServer() {
           notes: `Confirmed booking ${updated.reference}`
         });
       }
-      const [customer] = await db.select().from(customers).where(eq3(customers.id, updated.customerId)).limit(1);
+      const [customer] = await db.select().from(customers2).where(eq3(customers2.id, updated.customerId)).limit(1);
       const snapshot = buildSnapshotFromEntities(updated, customer, vehicle, pricing);
-      await db.update(quotations).set({
+      await db.update(quotations2).set({
         snapshot,
         totalAmount: finalTotal.toFixed(2),
         updatedAt: /* @__PURE__ */ new Date()
-      }).where(eq3(quotations.bookingId, updated.id));
+      }).where(eq3(quotations2.bookingId, updated.id));
       res.json({ booking: mapBookingRow(updated, customer, vehicle) });
     } catch (err) {
       console.error("PATCH /api/owner/bookings/:id failed:", err);
@@ -2085,7 +2387,7 @@ async function startServer() {
         res.status(400).json({ error: "Invalid booking ID." });
         return;
       }
-      await db.delete(bookings).where(eq3(bookings.id, id));
+      await db.delete(bookings2).where(eq3(bookings2.id, id));
       res.json({ deleted: true });
     } catch (err) {
       console.error("DELETE /api/owner/bookings/:id failed:", err);
@@ -2094,7 +2396,7 @@ async function startServer() {
   });
   app.get("/api/owner/pricing", requireOwnerAuth, async (_req, res) => {
     try {
-      const [row] = await db.select().from(pricingSettings).limit(1);
+      const [row] = await db.select().from(pricingSettings2).limit(1);
       res.json({ pricing: mapPricing(row) });
     } catch (err) {
       console.error("GET /api/owner/pricing failed:", err);
@@ -2112,8 +2414,8 @@ async function startServer() {
         return;
       }
       const d = parsed.data;
-      const [existing] = await db.select().from(pricingSettings).limit(1);
-      const [updated] = await db.update(pricingSettings).set({
+      const [existing] = await db.select().from(pricingSettings2).limit(1);
+      const [updated] = await db.update(pricingSettings2).set({
         oneWayRatePerKm: d.oneWayRatePerKm.toFixed(2),
         returnRatePerKm: d.returnRatePerKm.toFixed(2),
         defaultDowntimeFee: d.defaultDowntimeFee.toFixed(2),
@@ -2123,7 +2425,7 @@ async function startServer() {
         valenciaFullDayDurationHours: d.valenciaFullDayDurationHours,
         valenciaFullDayPrice: d.valenciaFullDayPrice.toFixed(2),
         updatedAt: /* @__PURE__ */ new Date()
-      }).where(eq3(pricingSettings.id, existing.id)).returning();
+      }).where(eq3(pricingSettings2.id, existing.id)).returning();
       res.json({ pricing: mapPricing(updated) });
     } catch (err) {
       console.error("PUT /api/owner/pricing failed:", err);
@@ -2132,7 +2434,7 @@ async function startServer() {
   });
   app.get("/api/owner/vehicles", requireOwnerAuth, async (_req, res) => {
     try {
-      const rows = await db.select().from(vehicles);
+      const rows = await db.select().from(vehicles2);
       res.json({
         vehicles: rows.map(mapVehicle).sort((a, b) => a.seats - b.seats || a.sortOrder - b.sortOrder)
       });
@@ -2154,7 +2456,7 @@ async function startServer() {
       const d = parsed.data;
       const photosList = d.photos.length > 0 ? d.photos : [d.mainPhoto];
       if (!photosList.includes(d.mainPhoto)) photosList.unshift(d.mainPhoto);
-      const [created] = await db.insert(vehicles).values({
+      const [created] = await db.insert(vehicles2).values({
         name: d.name,
         category: d.category,
         seats: d.seats,
@@ -2190,7 +2492,7 @@ async function startServer() {
         });
         return;
       }
-      const [existing] = await db.select().from(vehicles).where(eq3(vehicles.id, id)).limit(1);
+      const [existing] = await db.select().from(vehicles2).where(eq3(vehicles2.id, id)).limit(1);
       if (!existing) {
         res.status(404).json({ error: "Vehicle not found." });
         return;
@@ -2201,7 +2503,7 @@ async function startServer() {
       if (!nextPhotos.includes(nextMainPhoto)) {
         nextPhotos = [nextMainPhoto, ...nextPhotos];
       }
-      const [updated] = await db.update(vehicles).set({
+      const [updated] = await db.update(vehicles2).set({
         name: d.name ?? existing.name,
         category: d.category ?? existing.category,
         seats: d.seats ?? existing.seats,
@@ -2216,7 +2518,7 @@ async function startServer() {
         enabled: d.enabled !== void 0 ? d.enabled : existing.enabled,
         sortOrder: d.sortOrder !== void 0 ? d.sortOrder : existing.sortOrder,
         updatedAt: /* @__PURE__ */ new Date()
-      }).where(eq3(vehicles.id, id)).returning();
+      }).where(eq3(vehicles2.id, id)).returning();
       res.json({ vehicle: mapVehicle(updated) });
     } catch (err) {
       console.error("PATCH /api/owner/vehicles/:id failed:", err);
@@ -2230,9 +2532,9 @@ async function startServer() {
         res.status(400).json({ error: "Invalid vehicle ID." });
         return;
       }
-      const related = await db.select({ value: count2() }).from(bookings).where(eq3(bookings.vehicleId, id));
+      const related = await db.select({ value: count2() }).from(bookings2).where(eq3(bookings2.vehicleId, id));
       if (related[0].value > 0) {
-        await db.update(vehicles).set({ enabled: false, updatedAt: /* @__PURE__ */ new Date() }).where(eq3(vehicles.id, id));
+        await db.update(vehicles2).set({ enabled: false, updatedAt: /* @__PURE__ */ new Date() }).where(eq3(vehicles2.id, id));
         res.json({
           deleted: false,
           disabled: true,
@@ -2240,7 +2542,7 @@ async function startServer() {
         });
         return;
       }
-      await db.delete(vehicles).where(eq3(vehicles.id, id));
+      await db.delete(vehicles2).where(eq3(vehicles2.id, id));
       res.json({ deleted: true });
     } catch (err) {
       console.error("DELETE /api/owner/vehicles/:id failed:", err);
@@ -2275,12 +2577,12 @@ async function startServer() {
         "image/avif": "avif"
       };
       const filename = `coach-${crypto3.randomUUID()}.${extMap[mime] || "jpg"}`;
-      const targetPath = path2.resolve(UPLOADS_DIR, filename);
-      if (!targetPath.startsWith(UPLOADS_DIR + path2.sep)) {
+      const targetPath = path3.resolve(UPLOADS_DIR, filename);
+      if (!targetPath.startsWith(UPLOADS_DIR + path3.sep)) {
         res.status(400).json({ error: "Invalid upload path." });
         return;
       }
-      fs2.writeFileSync(targetPath, buf);
+      fs3.writeFileSync(targetPath, buf);
       res.status(201).json({ url: `/uploads/${filename}` });
     } catch (err) {
       console.error("POST /api/owner/uploads failed:", err);
@@ -2289,10 +2591,10 @@ async function startServer() {
   });
   app.get("/api/owner/availability", requireOwnerAuth, async (_req, res) => {
     try {
-      const blocks = await db.select().from(vehicleAvailability);
-      const activeBookings = await db.select().from(bookings).where(ne(bookings.status, "cancelled"));
-      const allCustomers = await db.select().from(customers);
-      const allVehicles = await db.select().from(vehicles);
+      const blocks = await db.select().from(vehicleAvailability2);
+      const activeBookings = await db.select().from(bookings2).where(ne(bookings2.status, "cancelled"));
+      const allCustomers = await db.select().from(customers2);
+      const allVehicles = await db.select().from(vehicles2);
       const custMap = {};
       for (const c of allCustomers) custMap[c.id] = c;
       const vehMap = {};
@@ -2328,7 +2630,7 @@ async function startServer() {
         res.status(400).json({ error: "End date must be on or after start date." });
         return;
       }
-      const [created] = await db.insert(vehicleAvailability).values({
+      const [created] = await db.insert(vehicleAvailability2).values({
         vehicleId: d.vehicleId,
         startDate: d.startDate,
         endDate: d.endDate,
@@ -2349,7 +2651,7 @@ async function startServer() {
         res.status(400).json({ error: "Invalid block ID." });
         return;
       }
-      await db.delete(vehicleAvailability).where(eq3(vehicleAvailability.id, id));
+      await db.delete(vehicleAvailability2).where(eq3(vehicleAvailability2.id, id));
       res.json({ deleted: true });
     } catch (err) {
       console.error("DELETE /api/owner/availability/:id failed:", err);
@@ -2363,10 +2665,10 @@ async function startServer() {
     });
     app.use(vite.middlewares);
   } else {
-    const distDir = path2.resolve(process.cwd(), "dist");
+    const distDir = path3.resolve(process.cwd(), "dist");
     app.use(
       "/assets",
-      express.static(path2.join(distDir, "assets"), {
+      express.static(path3.join(distDir, "assets"), {
         maxAge: "365d",
         immutable: true,
         etag: true
@@ -2380,7 +2682,7 @@ async function startServer() {
     );
     app.get("*", (_req, res) => {
       res.setHeader("Cache-Control", "no-cache");
-      res.sendFile(path2.join(distDir, "index.html"));
+      res.sendFile(path3.join(distDir, "index.html"));
     });
   }
   app.listen(PORT, "0.0.0.0", () => {

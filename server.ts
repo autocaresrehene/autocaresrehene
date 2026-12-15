@@ -172,6 +172,16 @@ function mapPricing(row: typeof pricingSettings.$inferSelect): PricingSettings {
   };
 }
 
+function safeToIsoString(val: any): string {
+  if (!val) return new Date().toISOString();
+  if (val instanceof Date) return val.toISOString();
+  try {
+    const d = new Date(val);
+    if (!isNaN(d.getTime())) return d.toISOString();
+  } catch {}
+  return new Date().toISOString();
+}
+
 function mapBookingRow(
   b: typeof bookings.$inferSelect,
   customer?: typeof customers.$inferSelect,
@@ -210,8 +220,8 @@ function mapBookingRow(
     comments: b.comments ?? null,
     language: (b.language as Language) || 'en',
     routePolyline: b.routePolyline ?? null,
-    createdAt: b.createdAt.toISOString(),
-    updatedAt: b.updatedAt.toISOString(),
+    createdAt: safeToIsoString(b.createdAt),
+    updatedAt: safeToIsoString(b.updatedAt),
     customer: customer
       ? {
           id: customer.id,
@@ -231,7 +241,7 @@ function mapBookingRow(
       subject: l.subject,
       status: l.status,
       errorMessage: l.errorMessage ?? null,
-      sentAt: l.sentAt.toISOString(),
+      sentAt: safeToIsoString(l.sentAt),
     })),
   };
 }
