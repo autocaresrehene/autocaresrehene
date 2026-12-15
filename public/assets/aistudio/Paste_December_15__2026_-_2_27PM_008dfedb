@@ -1,0 +1,192 @@
+Connected to Hostinger MySQL database with resilient auto-fallback.
+AUTOCARES REHENE platform listening on http://0.0.0.0:3000
+MySQL select query failed, falling back to JSON store: Error: Failed query: select count(*) from `pricing_settings`
+params: 
+    at MySql2PreparedQuery.queryWithCache (file:///home/u929911945/domains/getquote.autocaresrehene.com/hbuilds/versions/01a279df-4a71-7aa7-8676-fc64e05648c9/nodejs/node_modules/drizzle-orm/mysql-core/session.js:25:15)
+    at process.processTicksAndRejections (node:internal/process/task_queues:103:5)
+    at async MySql2PreparedQuery.execute (file:///home/u929911945/domains/getquote.autocaresrehene.com/hbuilds/versions/01a279df-4a71-7aa7-8676-fc64e05648c9/nodejs/node_modules/drizzle-orm/mysql2/session.js:78:20)
+    at async file:///home/u929911945/domains/getquote.autocaresrehene.com/hbuilds/versions/01a279df-4a71-7aa7-8676-fc64e05648c9/nodejs/server.js:605:41
+    at async file:///home/u929911945/domains/getquote.autocaresrehene.com/hbuilds/versions/01a279df-4a71-7aa7-8676-fc64e05648c9/nodejs/server.js:1832:7
+MySQL insert query failed, falling back to JSON store: Error: Failed query: insert into `pricing_settings` (`id`, `one_way_rate_per_km`, `return_rate_per_km`, `default_downtime_fee`, `downtime_pricing_mode`, `valencia_half_day_duration_hours`, `valencia_half_day_price`, `valencia_full_day_duration_hours`, `valencia_full_day_price`, `updated_at`) values (default, ?, ?, ?, ?, ?, ?, ?, ?, default)
+params: 3.00,1.50,400.00,fixed,5,500.00,10,1000.00
+    at MySql2PreparedQuery.queryWithCache (file:///home/u929911945/domains/getquote.autocaresrehene.com/hbuilds/versions/01a279df-4a71-7aa7-8676-fc64e05648c9/nodejs/node_modules/drizzle-orm/mysql-core/session.js:25:15)
+    at process.processTicksAndRejections (node:internal/process/task_queues:103:5)
+    at async MySql2PreparedQuery.execute (file:///home/u929911945/domains/getquote.autocaresrehene.com/hbuilds/versions/01a279df-4a71-7aa7-8676-fc64e05648c9/nodejs/node_modules/drizzle-orm/mysql2/session.js:52:19)
+    at async file:///home/u929911945/domains/getquote.autocaresrehene.com/hbuilds/versions/01a279df-4a71-7aa7-8676-fc64e05648c9/nodejs/server.js:607:9
+    at async file:///home/u929911945/domains/getquote.autocaresrehene.com/hbuilds/versions/01a279df-4a71-7aa7-8676-fc64e05648c9/nodejs/server.js:1832:7
+MySQL select query failed, falling back to JSON store: Error: Failed query: select count(*) from `vehicles`
+params: 
+    at MySql2PreparedQuery.queryWithCache (file:///home/u929911945/domains/getquote.autocaresrehene.com/hbuilds/versions/01a279df-4a71-7aa7-8676-fc64e05648c9/nodejs/node_modules/drizzle-orm/mysql-core/session.js:25:15)
+    at process.processTicksAndRejections (node:internal/process/task_queues:103:5)
+    at async MySql2PreparedQuery.execute (file:///home/u929911945/domains/getquote.autocaresrehene.com/hbuilds/versions/01a279df-4a71-7aa7-8676-fc64e05648c9/nodejs/node_modules/drizzle-orm/mysql2/session.js:78:20)
+    at async file:///home/u929911945/domains/getquote.autocaresrehene.com/hbuilds/versions/01a279df-4a71-7aa7-8676-fc64e05648c9/nodejs/server.js:618:41
+    at async file:///home/u929911945/domains/getquote.autocaresrehene.com/hbuilds/versions/01a279df-4a71-7aa7-8676-fc64e05648c9/nodejs/server.js:1832:7
+MySQL insert query failed, falling back to JSON store: Error: Failed query: insert into `vehicles` (`id`, `name`, `category`, `seats`, `luggage_capacity`, `transmission`, `doors`, `description`, `features`, `main_photo`, `photos`, `downtime_fee`, `enabled`, `sort_order`, `created_at`, `updated_at`) values (default, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, default, default), (default, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, default, default), (default, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, default, default), (default, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, default, default), (default, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, default, default), (default, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, default, default), (default, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, default, default), (default, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, default, default)
+params: BUS VIP 40 Places,VIP Bus,40,,Manual,2,VIP 40-seat private coach from the AUTOCARES REHENE fleet.,40 seats,Manual transmission,2 doors,/assets/fleet/vip-40.jpg,/assets/fleet/vip-40.jpg,400.00,true,1,BUS VIP 49 Places,VIP Bus,49,,Manual,2,VIP 49-seat private coach from the AUTOCARES REHENE fleet.,49 seats,Manual transmission,2 doors,/assets/fleet/vip-49.avif,/assets/fleet/vip-49.avif,400.00,true,2,MAN 53 Places,MAN BUS,53,,Automatic,2,MAN 53-seat touring coach from the AUTOCARES REHENE fleet.,53 seats,Automatic transmission,2 doors,/assets/fleet/man-53.jpg,/assets/fleet/man-53.jpg,400.00,true,3,Bus 59 Places,MAN BUS,59,,Automatic,2,MAN 59-seat high-capacity coach from the AUTOCARES REHENE fleet.,59 seats,Automatic transmission,2 doors,/assets/fleet/man-59.jpg,/assets/fleet/man-59.jpg,400.00,true,4,Bus 63 Pax,MAN BUS,63,,Automatic,2,MAN 63-passenger executive coach from the AUTOCARES REHENE fleet.,63 seats,Automatic transmission,2 doors,/assets/fleet/man-63.webp,/assets/fleet/man-63.webp,400.00,true,5,Double-Decker bus with 77 seats,Double-Decker,77,,Automatic,2,Double-Decker 77-seat touring coach from the AUTOCARES REHENE fleet.,77 seats,Double-Decker,Automatic transmission,2 doors,/assets/fleet/double-decker-77.webp,/assets/fleet/double-decker-77.webp,400.00,true,6,Double-Decker bus with 89 seats,Double-Decker,89,,Automatic,2,Double-Decker 89-seat grand coach from the AUTOCARES REHENE fleet.,89 seats,Double-Decker,Automatic transmission,2 doors,/assets/fleet/double-decker-89.webp,/assets/fleet/double-decker-89.webp,400.00,true,7,AYATS 93 Places,AYATS BUS,93,,Automatic,2,AYATS 93-seat flagship double-decker coach from the AUTOCARES REHENE fleet.,93 seats,AYATS flagship,Automatic transmission,2 doors,/assets/fleet/ayats-93.avif,/assets/fleet/ayats-93.avif,400.00,true,8
+    at MySql2PreparedQuery.queryWithCache (file:///home/u929911945/domains/getquote.autocaresrehene.com/hbuilds/versions/01a279df-4a71-7aa7-8676-fc64e05648c9/nodejs/node_modules/drizzle-orm/mysql-core/session.js:25:15)
+    at process.processTicksAndRejections (node:internal/process/task_queues:103:5)
+    at async MySql2PreparedQuery.execute (file:///home/u929911945/domains/getquote.autocaresrehene.com/hbuilds/versions/01a279df-4a71-7aa7-8676-fc64e05648c9/nodejs/node_modules/drizzle-orm/mysql2/session.js:52:19)
+    at async file:///home/u929911945/domains/getquote.autocaresrehene.com/hbuilds/versions/01a279df-4a71-7aa7-8676-fc64e05648c9/nodejs/server.js:620:9
+    at async file:///home/u929911945/domains/getquote.autocaresrehene.com/hbuilds/versions/01a279df-4a71-7aa7-8676-fc64e05648c9/nodejs/server.js:1832:7
+MySQL select query failed, falling back to JSON store: Error: Failed query: select `id`, `uid`, `email`, `name`, `password_hash`, `role`, `must_change_password`, `created_at`, `updated_at` from `users` where `users`.`email` = ? limit ?
+params: autocaresrehene.es@gmail.com,1
+    at MySql2PreparedQuery.queryWithCache (file:///home/u929911945/domains/getquote.autocaresrehene.com/hbuilds/versions/01a279df-4a71-7aa7-8676-fc64e05648c9/nodejs/node_modules/drizzle-orm/mysql-core/session.js:25:15)
+    at process.processTicksAndRejections (node:internal/process/task_queues:103:5)
+    at async MySql2PreparedQuery.execute (file:///home/u929911945/domains/getquote.autocaresrehene.com/hbuilds/versions/01a279df-4a71-7aa7-8676-fc64e05648c9/nodejs/node_modules/drizzle-orm/mysql2/session.js:78:20)
+    at async file:///home/u929911945/domains/getquote.autocaresrehene.com/hbuilds/versions/01a279df-4a71-7aa7-8676-fc64e05648c9/nodejs/server.js:625:26
+    at async file:///home/u929911945/domains/getquote.autocaresrehene.com/hbuilds/versions/01a279df-4a71-7aa7-8676-fc64e05648c9/nodejs/server.js:1832:7
+MySQL select query failed, falling back to JSON store: Error: Failed query: select `id`, `one_way_rate_per_km`, `return_rate_per_km`, `default_downtime_fee`, `downtime_pricing_mode`, `valencia_half_day_duration_hours`, `valencia_half_day_price`, `valencia_full_day_duration_hours`, `valencia_full_day_price`, `updated_at` from `pricing_settings` limit ?
+params: 1
+    at MySql2PreparedQuery.queryWithCache (file:///home/u929911945/domains/getquote.autocaresrehene.com/hbuilds/versions/01a279df-4a71-7aa7-8676-fc64e05648c9/nodejs/node_modules/drizzle-orm/mysql-core/session.js:25:15)
+    at process.processTicksAndRejections (node:internal/process/task_queues:103:5)
+    at async MySql2PreparedQuery.execute (file:///home/u929911945/domains/getquote.autocaresrehene.com/hbuilds/versions/01a279df-4a71-7aa7-8676-fc64e05648c9/nodejs/node_modules/drizzle-orm/mysql2/session.js:78:20)
+    at async file:///home/u929911945/domains/getquote.autocaresrehene.com/hbuilds/versions/01a279df-4a71-7aa7-8676-fc64e05648c9/nodejs/server.js:1841:28
+MySQL select query failed, falling back to JSON store: Error: Failed query: select `id`, `name`, `category`, `seats`, `luggage_capacity`, `transmission`, `doors`, `description`, `features`, `main_photo`, `photos`, `downtime_fee`, `enabled`, `sort_order`, `created_at`, `updated_at` from `vehicles` where `vehicles`.`enabled` = ?
+params: true
+    at MySql2PreparedQuery.queryWithCache (file:///home/u929911945/domains/getquote.autocaresrehene.com/hbuilds/versions/01a279df-4a71-7aa7-8676-fc64e05648c9/nodejs/node_modules/drizzle-orm/mysql-core/session.js:25:15)
+    at process.processTicksAndRejections (node:internal/process/task_queues:103:5)
+    at async MySql2PreparedQuery.execute (file:///home/u929911945/domains/getquote.autocaresrehene.com/hbuilds/versions/01a279df-4a71-7aa7-8676-fc64e05648c9/nodejs/node_modules/drizzle-orm/mysql2/session.js:78:20)
+    at async file:///home/u929911945/domains/getquote.autocaresrehene.com/hbuilds/versions/01a279df-4a71-7aa7-8676-fc64e05648c9/nodejs/server.js:1842:27
+MySQL select query failed, falling back to JSON store: Error: Failed query: select `id`, `vehicle_id`, `start_date`, `end_date`, `reason`, `booking_id`, `notes`, `created_at` from `vehicle_availability`
+params: 
+    at MySql2PreparedQuery.queryWithCache (file:///home/u929911945/domains/getquote.autocaresrehene.com/hbuilds/versions/01a279df-4a71-7aa7-8676-fc64e05648c9/nodejs/node_modules/drizzle-orm/mysql-core/session.js:25:15)
+    at process.processTicksAndRejections (node:internal/process/task_queues:103:5)
+    at async MySql2PreparedQuery.execute (file:///home/u929911945/domains/getquote.autocaresrehene.com/hbuilds/versions/01a279df-4a71-7aa7-8676-fc64e05648c9/nodejs/node_modules/drizzle-orm/mysql2/session.js:78:20)
+    at async file:///home/u929911945/domains/getquote.autocaresrehene.com/hbuilds/versions/01a279df-4a71-7aa7-8676-fc64e05648c9/nodejs/server.js:1843:25
+Connected to Hostinger MySQL database with resilient auto-fallback.
+AUTOCARES REHENE platform listening on http://0.0.0.0:3000
+MySQL select query failed, falling back to JSON store: Error: Failed query: select count(*) from `pricing_settings`
+params: 
+    at MySql2PreparedQuery.queryWithCache (file:///home/u929911945/domains/getquote.autocaresrehene.com/hbuilds/versions/01a279df-4a71-7aa7-8676-fc64e05648c9/nodejs/node_modules/drizzle-orm/mysql-core/session.js:25:15)
+    at process.processTicksAndRejections (node:internal/process/task_queues:103:5)
+    at async MySql2PreparedQuery.execute (file:///home/u929911945/domains/getquote.autocaresrehene.com/hbuilds/versions/01a279df-4a71-7aa7-8676-fc64e05648c9/nodejs/node_modules/drizzle-orm/mysql2/session.js:78:20)
+    at async file:///home/u929911945/domains/getquote.autocaresrehene.com/hbuilds/versions/01a279df-4a71-7aa7-8676-fc64e05648c9/nodejs/server.js:605:41
+    at async file:///home/u929911945/domains/getquote.autocaresrehene.com/hbuilds/versions/01a279df-4a71-7aa7-8676-fc64e05648c9/nodejs/server.js:1832:7
+MySQL select query failed, falling back to JSON store: Error: Failed query: select count(*) from `vehicles`
+params: 
+    at MySql2PreparedQuery.queryWithCache (file:///home/u929911945/domains/getquote.autocaresrehene.com/hbuilds/versions/01a279df-4a71-7aa7-8676-fc64e05648c9/nodejs/node_modules/drizzle-orm/mysql-core/session.js:25:15)
+    at process.processTicksAndRejections (node:internal/process/task_queues:103:5)
+    at async MySql2PreparedQuery.execute (file:///home/u929911945/domains/getquote.autocaresrehene.com/hbuilds/versions/01a279df-4a71-7aa7-8676-fc64e05648c9/nodejs/node_modules/drizzle-orm/mysql2/session.js:78:20)
+    at async file:///home/u929911945/domains/getquote.autocaresrehene.com/hbuilds/versions/01a279df-4a71-7aa7-8676-fc64e05648c9/nodejs/server.js:618:41
+    at async file:///home/u929911945/domains/getquote.autocaresrehene.com/hbuilds/versions/01a279df-4a71-7aa7-8676-fc64e05648c9/nodejs/server.js:1832:7
+MySQL select query failed, falling back to JSON store: Error: Failed query: select `id`, `uid`, `email`, `name`, `password_hash`, `role`, `must_change_password`, `created_at`, `updated_at` from `users` where `users`.`email` = ? limit ?
+params: autocaresrehene.es@gmail.com,1
+    at MySql2PreparedQuery.queryWithCache (file:///home/u929911945/domains/getquote.autocaresrehene.com/hbuilds/versions/01a279df-4a71-7aa7-8676-fc64e05648c9/nodejs/node_modules/drizzle-orm/mysql-core/session.js:25:15)
+    at process.processTicksAndRejections (node:internal/process/task_queues:103:5)
+    at async MySql2PreparedQuery.execute (file:///home/u929911945/domains/getquote.autocaresrehene.com/hbuilds/versions/01a279df-4a71-7aa7-8676-fc64e05648c9/nodejs/node_modules/drizzle-orm/mysql2/session.js:78:20)
+    at async file:///home/u929911945/domains/getquote.autocaresrehene.com/hbuilds/versions/01a279df-4a71-7aa7-8676-fc64e05648c9/nodejs/server.js:625:26
+    at async file:///home/u929911945/domains/getquote.autocaresrehene.com/hbuilds/versions/01a279df-4a71-7aa7-8676-fc64e05648c9/nodejs/server.js:1832:7
+MySQL select query failed, falling back to JSON store: Error: Failed query: select `id`, `one_way_rate_per_km`, `return_rate_per_km`, `default_downtime_fee`, `downtime_pricing_mode`, `valencia_half_day_duration_hours`, `valencia_half_day_price`, `valencia_full_day_duration_hours`, `valencia_full_day_price`, `updated_at` from `pricing_settings` limit ?
+params: 1
+    at MySql2PreparedQuery.queryWithCache (file:///home/u929911945/domains/getquote.autocaresrehene.com/hbuilds/versions/01a279df-4a71-7aa7-8676-fc64e05648c9/nodejs/node_modules/drizzle-orm/mysql-core/session.js:25:15)
+    at process.processTicksAndRejections (node:internal/process/task_queues:103:5)
+    at async MySql2PreparedQuery.execute (file:///home/u929911945/domains/getquote.autocaresrehene.com/hbuilds/versions/01a279df-4a71-7aa7-8676-fc64e05648c9/nodejs/node_modules/drizzle-orm/mysql2/session.js:78:20)
+    at async file:///home/u929911945/domains/getquote.autocaresrehene.com/hbuilds/versions/01a279df-4a71-7aa7-8676-fc64e05648c9/nodejs/server.js:1841:28
+MySQL select query failed, falling back to JSON store: Error: Failed query: select `id`, `name`, `category`, `seats`, `luggage_capacity`, `transmission`, `doors`, `description`, `features`, `main_photo`, `photos`, `downtime_fee`, `enabled`, `sort_order`, `created_at`, `updated_at` from `vehicles` where `vehicles`.`enabled` = ?
+params: true
+    at MySql2PreparedQuery.queryWithCache (file:///home/u929911945/domains/getquote.autocaresrehene.com/hbuilds/versions/01a279df-4a71-7aa7-8676-fc64e05648c9/nodejs/node_modules/drizzle-orm/mysql-core/session.js:25:15)
+    at process.processTicksAndRejections (node:internal/process/task_queues:103:5)
+    at async MySql2PreparedQuery.execute (file:///home/u929911945/domains/getquote.autocaresrehene.com/hbuilds/versions/01a279df-4a71-7aa7-8676-fc64e05648c9/nodejs/node_modules/drizzle-orm/mysql2/session.js:78:20)
+    at async file:///home/u929911945/domains/getquote.autocaresrehene.com/hbuilds/versions/01a279df-4a71-7aa7-8676-fc64e05648c9/nodejs/server.js:1842:27
+MySQL select query failed, falling back to JSON store: Error: Failed query: select `id`, `vehicle_id`, `start_date`, `end_date`, `reason`, `booking_id`, `notes`, `created_at` from `vehicle_availability`
+params: 
+    at MySql2PreparedQuery.queryWithCache (file:///home/u929911945/domains/getquote.autocaresrehene.com/hbuilds/versions/01a279df-4a71-7aa7-8676-fc64e05648c9/nodejs/node_modules/drizzle-orm/mysql-core/session.js:25:15)
+    at process.processTicksAndRejections (node:internal/process/task_queues:103:5)
+    at async MySql2PreparedQuery.execute (file:///home/u929911945/domains/getquote.autocaresrehene.com/hbuilds/versions/01a279df-4a71-7aa7-8676-fc64e05648c9/nodejs/node_modules/drizzle-orm/mysql2/session.js:78:20)
+    at async file:///home/u929911945/domains/getquote.autocaresrehene.com/hbuilds/versions/01a279df-4a71-7aa7-8676-fc64e05648c9/nodejs/server.js:1843:25
+MySQL select query failed, falling back to JSON store: Error: Failed query: select `id`, `one_way_rate_per_km`, `return_rate_per_km`, `default_downtime_fee`, `downtime_pricing_mode`, `valencia_half_day_duration_hours`, `valencia_half_day_price`, `valencia_full_day_duration_hours`, `valencia_full_day_price`, `updated_at` from `pricing_settings` limit ?
+params: 1
+    at MySql2PreparedQuery.queryWithCache (file:///home/u929911945/domains/getquote.autocaresrehene.com/hbuilds/versions/01a279df-4a71-7aa7-8676-fc64e05648c9/nodejs/node_modules/drizzle-orm/mysql-core/session.js:25:15)
+    at process.processTicksAndRejections (node:internal/process/task_queues:103:5)
+    at async MySql2PreparedQuery.execute (file:///home/u929911945/domains/getquote.autocaresrehene.com/hbuilds/versions/01a279df-4a71-7aa7-8676-fc64e05648c9/nodejs/node_modules/drizzle-orm/mysql2/session.js:78:20)
+    at async file:///home/u929911945/domains/getquote.autocaresrehene.com/hbuilds/versions/01a279df-4a71-7aa7-8676-fc64e05648c9/nodejs/server.js:1841:28
+MySQL select query failed, falling back to JSON store: Error: Failed query: select `id`, `name`, `category`, `seats`, `luggage_capacity`, `transmission`, `doors`, `description`, `features`, `main_photo`, `photos`, `downtime_fee`, `enabled`, `sort_order`, `created_at`, `updated_at` from `vehicles` where `vehicles`.`enabled` = ?
+params: true
+    at MySql2PreparedQuery.queryWithCache (file:///home/u929911945/domains/getquote.autocaresrehene.com/hbuilds/versions/01a279df-4a71-7aa7-8676-fc64e05648c9/nodejs/node_modules/drizzle-orm/mysql-core/session.js:25:15)
+    at process.processTicksAndRejections (node:internal/process/task_queues:103:5)
+    at async MySql2PreparedQuery.execute (file:///home/u929911945/domains/getquote.autocaresrehene.com/hbuilds/versions/01a279df-4a71-7aa7-8676-fc64e05648c9/nodejs/node_modules/drizzle-orm/mysql2/session.js:78:20)
+    at async file:///home/u929911945/domains/getquote.autocaresrehene.com/hbuilds/versions/01a279df-4a71-7aa7-8676-fc64e05648c9/nodejs/server.js:1842:27
+MySQL select query failed, falling back to JSON store: Error: Failed query: select `id`, `vehicle_id`, `start_date`, `end_date`, `reason`, `booking_id`, `notes`, `created_at` from `vehicle_availability`
+params: 
+    at MySql2PreparedQuery.queryWithCache (file:///home/u929911945/domains/getquote.autocaresrehene.com/hbuilds/versions/01a279df-4a71-7aa7-8676-fc64e05648c9/nodejs/node_modules/drizzle-orm/mysql-core/session.js:25:15)
+    at process.processTicksAndRejections (node:internal/process/task_queues:103:5)
+    at async MySql2PreparedQuery.execute (file:///home/u929911945/domains/getquote.autocaresrehene.com/hbuilds/versions/01a279df-4a71-7aa7-8676-fc64e05648c9/nodejs/node_modules/drizzle-orm/mysql2/session.js:78:20)
+    at async file:///home/u929911945/domains/getquote.autocaresrehene.com/hbuilds/versions/01a279df-4a71-7aa7-8676-fc64e05648c9/nodejs/server.js:1843:25
+MySQL select query failed, falling back to JSON store: Error: Failed query: select `id`, `name`, `category`, `seats`, `luggage_capacity`, `transmission`, `doors`, `description`, `features`, `main_photo`, `photos`, `downtime_fee`, `enabled`, `sort_order`, `created_at`, `updated_at` from `vehicles` where (`vehicles`.`id` = ? and `vehicles`.`enabled` = ?) limit ?
+params: 1,true,1
+    at MySql2PreparedQuery.queryWithCache (file:///home/u929911945/domains/getquote.autocaresrehene.com/hbuilds/versions/01a279df-4a71-7aa7-8676-fc64e05648c9/nodejs/node_modules/drizzle-orm/mysql-core/session.js:25:15)
+    at process.processTicksAndRejections (node:internal/process/task_queues:103:5)
+    at async MySql2PreparedQuery.execute (file:///home/u929911945/domains/getquote.autocaresrehene.com/hbuilds/versions/01a279df-4a71-7aa7-8676-fc64e05648c9/nodejs/node_modules/drizzle-orm/mysql2/session.js:78:20)
+    at async file:///home/u929911945/domains/getquote.autocaresrehene.com/hbuilds/versions/01a279df-4a71-7aa7-8676-fc64e05648c9/nodejs/server.js:1895:25
+MySQL select query failed, falling back to JSON store: Error: Failed query: select `id`, `vehicle_id`, `start_date`, `end_date`, `reason`, `booking_id`, `notes`, `created_at` from `vehicle_availability` where `vehicle_availability`.`vehicle_id` = ?
+params: 1
+    at MySql2PreparedQuery.queryWithCache (file:///home/u929911945/domains/getquote.autocaresrehene.com/hbuilds/versions/01a279df-4a71-7aa7-8676-fc64e05648c9/nodejs/node_modules/drizzle-orm/mysql-core/session.js:25:15)
+    at process.processTicksAndRejections (node:internal/process/task_queues:103:5)
+    at async MySql2PreparedQuery.execute (file:///home/u929911945/domains/getquote.autocaresrehene.com/hbuilds/versions/01a279df-4a71-7aa7-8676-fc64e05648c9/nodejs/node_modules/drizzle-orm/mysql2/session.js:78:20)
+    at async file:///home/u929911945/domains/getquote.autocaresrehene.com/hbuilds/versions/01a279df-4a71-7aa7-8676-fc64e05648c9/nodejs/server.js:1907:30
+MySQL select query failed, falling back to JSON store: Error: Failed query: select `id`, `one_way_rate_per_km`, `return_rate_per_km`, `default_downtime_fee`, `downtime_pricing_mode`, `valencia_half_day_duration_hours`, `valencia_half_day_price`, `valencia_full_day_duration_hours`, `valencia_full_day_price`, `updated_at` from `pricing_settings` limit ?
+params: 1
+    at MySql2PreparedQuery.queryWithCache (file:///home/u929911945/domains/getquote.autocaresrehene.com/hbuilds/versions/01a279df-4a71-7aa7-8676-fc64e05648c9/nodejs/node_modules/drizzle-orm/mysql-core/session.js:25:15)
+    at process.processTicksAndRejections (node:internal/process/task_queues:103:5)
+    at async MySql2PreparedQuery.execute (file:///home/u929911945/domains/getquote.autocaresrehene.com/hbuilds/versions/01a279df-4a71-7aa7-8676-fc64e05648c9/nodejs/node_modules/drizzle-orm/mysql2/session.js:78:20)
+    at async file:///home/u929911945/domains/getquote.autocaresrehene.com/hbuilds/versions/01a279df-4a71-7aa7-8676-fc64e05648c9/nodejs/server.js:1917:28
+MySQL select query failed, falling back to JSON store: Error: Failed query: select `id`, `full_name`, `email`, `phone`, `company_name`, `preferred_language`, `created_at`, `updated_at` from `customers` where `customers`.`email` = ? limit ?
+params: dreamcitybustours@gmail.com,1
+    at MySql2PreparedQuery.queryWithCache (file:///home/u929911945/domains/getquote.autocaresrehene.com/hbuilds/versions/01a279df-4a71-7aa7-8676-fc64e05648c9/nodejs/node_modules/drizzle-orm/mysql-core/session.js:25:15)
+    at process.processTicksAndRejections (node:internal/process/task_queues:103:5)
+    at async MySql2PreparedQuery.execute (file:///home/u929911945/domains/getquote.autocaresrehene.com/hbuilds/versions/01a279df-4a71-7aa7-8676-fc64e05648c9/nodejs/node_modules/drizzle-orm/mysql2/session.js:78:20)
+    at async file:///home/u929911945/domains/getquote.autocaresrehene.com/hbuilds/versions/01a279df-4a71-7aa7-8676-fc64e05648c9/nodejs/server.js:1940:33
+POST /api/bookings failed: Error: Failed query: update `customers` set `full_name` = ?, `phone` = ?, `company_name` = ?, `preferred_language` = ? where `customers`.`id` = ?
+params: AUTOCARS REHENE by DREAM CITY BUS TOURS,+33649924294,Dream city bus tours,en,1
+    at MySql2PreparedQuery.queryWithCache (file:///home/u929911945/domains/getquote.autocaresrehene.com/hbuilds/versions/01a279df-4a71-7aa7-8676-fc64e05648c9/nodejs/node_modules/drizzle-orm/mysql-core/session.js:25:15)
+    at process.processTicksAndRejections (node:internal/process/task_queues:103:5)
+    at async MySql2PreparedQuery.execute (file:///home/u929911945/domains/getquote.autocaresrehene.com/hbuilds/versions/01a279df-4a71-7aa7-8676-fc64e05648c9/nodejs/node_modules/drizzle-orm/mysql2/session.js:52:19)
+    at async file:///home/u929911945/domains/getquote.autocaresrehene.com/hbuilds/versions/01a279df-4a71-7aa7-8676-fc64e05648c9/nodejs/server.js:1944:9
+MySQL select query failed, falling back to JSON store: Error: Failed query: select `id`, `name`, `category`, `seats`, `luggage_capacity`, `transmission`, `doors`, `description`, `features`, `main_photo`, `photos`, `downtime_fee`, `enabled`, `sort_order`, `created_at`, `updated_at` from `vehicles` where (`vehicles`.`id` = ? and `vehicles`.`enabled` = ?) limit ?
+params: 1,true,1
+    at MySql2PreparedQuery.queryWithCache (file:///home/u929911945/domains/getquote.autocaresrehene.com/hbuilds/versions/01a279df-4a71-7aa7-8676-fc64e05648c9/nodejs/node_modules/drizzle-orm/mysql-core/session.js:25:15)
+    at process.processTicksAndRejections (node:internal/process/task_queues:103:5)
+    at async MySql2PreparedQuery.execute (file:///home/u929911945/domains/getquote.autocaresrehene.com/hbuilds/versions/01a279df-4a71-7aa7-8676-fc64e05648c9/nodejs/node_modules/drizzle-orm/mysql2/session.js:78:20)
+    at async file:///home/u929911945/domains/getquote.autocaresrehene.com/hbuilds/versions/01a279df-4a71-7aa7-8676-fc64e05648c9/nodejs/server.js:1895:25
+MySQL select query failed, falling back to JSON store: Error: Failed query: select `id`, `vehicle_id`, `start_date`, `end_date`, `reason`, `booking_id`, `notes`, `created_at` from `vehicle_availability` where `vehicle_availability`.`vehicle_id` = ?
+params: 1
+    at MySql2PreparedQuery.queryWithCache (file:///home/u929911945/domains/getquote.autocaresrehene.com/hbuilds/versions/01a279df-4a71-7aa7-8676-fc64e05648c9/nodejs/node_modules/drizzle-orm/mysql-core/session.js:25:15)
+    at process.processTicksAndRejections (node:internal/process/task_queues:103:5)
+    at async MySql2PreparedQuery.execute (file:///home/u929911945/domains/getquote.autocaresrehene.com/hbuilds/versions/01a279df-4a71-7aa7-8676-fc64e05648c9/nodejs/node_modules/drizzle-orm/mysql2/session.js:78:20)
+    at async file:///home/u929911945/domains/getquote.autocaresrehene.com/hbuilds/versions/01a279df-4a71-7aa7-8676-fc64e05648c9/nodejs/server.js:1907:30
+MySQL select query failed, falling back to JSON store: Error: Failed query: select `id`, `one_way_rate_per_km`, `return_rate_per_km`, `default_downtime_fee`, `downtime_pricing_mode`, `valencia_half_day_duration_hours`, `valencia_half_day_price`, `valencia_full_day_duration_hours`, `valencia_full_day_price`, `updated_at` from `pricing_settings` limit ?
+params: 1
+    at MySql2PreparedQuery.queryWithCache (file:///home/u929911945/domains/getquote.autocaresrehene.com/hbuilds/versions/01a279df-4a71-7aa7-8676-fc64e05648c9/nodejs/node_modules/drizzle-orm/mysql-core/session.js:25:15)
+    at process.processTicksAndRejections (node:internal/process/task_queues:103:5)
+    at async MySql2PreparedQuery.execute (file:///home/u929911945/domains/getquote.autocaresrehene.com/hbuilds/versions/01a279df-4a71-7aa7-8676-fc64e05648c9/nodejs/node_modules/drizzle-orm/mysql2/session.js:78:20)
+    at async file:///home/u929911945/domains/getquote.autocaresrehene.com/hbuilds/versions/01a279df-4a71-7aa7-8676-fc64e05648c9/nodejs/server.js:1917:28
+MySQL select query failed, falling back to JSON store: Error: Failed query: select `id`, `full_name`, `email`, `phone`, `company_name`, `preferred_language`, `created_at`, `updated_at` from `customers` where `customers`.`email` = ? limit ?
+params: dreamcitybustours@gmail.com,1
+    at MySql2PreparedQuery.queryWithCache (file:///home/u929911945/domains/getquote.autocaresrehene.com/hbuilds/versions/01a279df-4a71-7aa7-8676-fc64e05648c9/nodejs/node_modules/drizzle-orm/mysql-core/session.js:25:15)
+    at process.processTicksAndRejections (node:internal/process/task_queues:103:5)
+    at async MySql2PreparedQuery.execute (file:///home/u929911945/domains/getquote.autocaresrehene.com/hbuilds/versions/01a279df-4a71-7aa7-8676-fc64e05648c9/nodejs/node_modules/drizzle-orm/mysql2/session.js:78:20)
+    at async file:///home/u929911945/domains/getquote.autocaresrehene.com/hbuilds/versions/01a279df-4a71-7aa7-8676-fc64e05648c9/nodejs/server.js:1940:33
+POST /api/bookings failed: Error: Failed query: update `customers` set `full_name` = ?, `phone` = ?, `company_name` = ?, `preferred_language` = ? where `customers`.`id` = ?
+params: AUTOCARS REHENE by DREAM CITY BUS TOURS,+33649924294,Dream city bus tours,en,1
+    at MySql2PreparedQuery.queryWithCache (file:///home/u929911945/domains/getquote.autocaresrehene.com/hbuilds/versions/01a279df-4a71-7aa7-8676-fc64e05648c9/nodejs/node_modules/drizzle-orm/mysql-core/session.js:25:15)
+    at process.processTicksAndRejections (node:internal/process/task_queues:103:5)
+    at async MySql2PreparedQuery.execute (file:///home/u929911945/domains/getquote.autocaresrehene.com/hbuilds/versions/01a279df-4a71-7aa7-8676-fc64e05648c9/nodejs/node_modules/drizzle-orm/mysql2/session.js:52:19)
+    at async file:///home/u929911945/domains/getquote.autocaresrehene.com/hbuilds/versions/01a279df-4a71-7aa7-8676-fc64e05648c9/nodejs/server.js:1944:9
+MySQL select query failed, falling back to JSON store: Error: Failed query: select `id`, `one_way_rate_per_km`, `return_rate_per_km`, `default_downtime_fee`, `downtime_pricing_mode`, `valencia_half_day_duration_hours`, `valencia_half_day_price`, `valencia_full_day_duration_hours`, `valencia_full_day_price`, `updated_at` from `pricing_settings` limit ?
+params: 1
+    at MySql2PreparedQuery.queryWithCache (file:///home/u929911945/domains/getquote.autocaresrehene.com/hbuilds/versions/01a279df-4a71-7aa7-8676-fc64e05648c9/nodejs/node_modules/drizzle-orm/mysql-core/session.js:25:15)
+    at process.processTicksAndRejections (node:internal/process/task_queues:103:5)
+    at async MySql2PreparedQuery.execute (file:///home/u929911945/domains/getquote.autocaresrehene.com/hbuilds/versions/01a279df-4a71-7aa7-8676-fc64e05648c9/nodejs/node_modules/drizzle-orm/mysql2/session.js:78:20)
+    at async file:///home/u929911945/domains/getquote.autocaresrehene.com/hbuilds/versions/01a279df-4a71-7aa7-8676-fc64e05648c9/nodejs/server.js:1841:28
+MySQL select query failed, falling back to JSON store: Error: Failed query: select `id`, `name`, `category`, `seats`, `luggage_capacity`, `transmission`, `doors`, `description`, `features`, `main_photo`, `photos`, `downtime_fee`, `enabled`, `sort_order`, `created_at`, `updated_at` from `vehicles` where `vehicles`.`enabled` = ?
+params: true
+    at MySql2PreparedQuery.queryWithCache (file:///home/u929911945/domains/getquote.autocaresrehene.com/hbuilds/versions/01a279df-4a71-7aa7-8676-fc64e05648c9/nodejs/node_modules/drizzle-orm/mysql-core/session.js:25:15)
+    at process.processTicksAndRejections (node:internal/process/task_queues:103:5)
+    at async MySql2PreparedQuery.execute (file:///home/u929911945/domains/getquote.autocaresrehene.com/hbuilds/versions/01a279df-4a71-7aa7-8676-fc64e05648c9/nodejs/node_modules/drizzle-orm/mysql2/session.js:78:20)
+    at async file:///home/u929911945/domains/getquote.autocaresrehene.com/hbuilds/versions/01a279df-4a71-7aa7-8676-fc64e05648c9/nodejs/server.js:1842:27
+MySQL select query failed, falling back to JSON store: Error: Failed query: select `id`, `vehicle_id`, `start_date`, `end_date`, `reason`, `booking_id`, `notes`, `created_at` from `vehicle_availability`
+params: 
+    at MySql2PreparedQuery.queryWithCache (file:///home/u929911945/domains/getquote.autocaresrehene.com/hbuilds/versions/01a279df-4a71-7aa7-8676-fc64e05648c9/nodejs/node_modules/drizzle-orm/mysql-core/session.js:25:15)
+    at process.processTicksAndRejections (node:internal/process/task_queues:103:5)
+    at async MySql2PreparedQuery.execute (file:///home/u929911945/domains/getquote.autocaresrehene.com/hbuilds/versions/01a279df-4a71-7aa7-8676-fc64e05648c9/nodejs/node_modules/drizzle-orm/mysql2/session.js:78:20)
+    at async file:///home/u929911945/domains/getquote.autocaresrehene.com/hbuilds/versions/01a279df-4a71-7aa7-8676-fc64e05648c9/nodejs/server.js:1843:25
