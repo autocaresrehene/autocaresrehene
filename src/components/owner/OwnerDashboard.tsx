@@ -208,12 +208,40 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
     },
   ];
 
+  const effectiveOverview: OverviewMetrics = overview || {
+    totalBookings: bookings.length,
+    newRequests: bookings.filter((b) => b.status === 'new').length,
+    confirmed: bookings.filter((b) => b.status === 'confirmed').length,
+    pending: bookings.filter((b) => b.status === 'pending').length,
+    cancelled: bookings.filter((b) => b.status === 'cancelled').length,
+    totalQuotationValue: bookings.reduce((sum, b) => sum + Number(b.totalAmount || 0), 0),
+    monthlyStats: [],
+    topBuses: vehicles.map((v) => ({
+      vehicleId: v.id,
+      name: v.name,
+      count: bookings.filter((b) => b.vehicleId === v.id).length,
+      value: bookings.filter((b) => b.vehicleId === v.id).reduce((sum, b) => sum + Number(b.totalAmount || 0), 0),
+    })).filter((tb) => tb.count > 0),
+  };
+
+  const pricingData: PricingSettings = pricing || {
+    id: 1,
+    oneWayRatePerKm: 3,
+    returnRatePerKm: 1.5,
+    defaultDowntimeFee: 400,
+    downtimePricingMode: 'fixed',
+    valenciaHalfDayDurationHours: 5,
+    valenciaHalfDayPrice: 500,
+    valenciaFullDayDurationHours: 10,
+    valenciaFullDayPrice: 1000,
+  };
+
   const maxMonthlyCount = Math.max(
     1,
-    ...(overview?.monthlyStats.map((m) => m.count) || [1])
+    ...(effectiveOverview.monthlyStats.map((m) => m.count) || [1])
   );
-  const maxBusCount = Math.max(1, ...(overview?.topBuses.map((b) => b.count) || [1]));
-  const totalPipeline = Math.max(1, overview?.totalBookings || 0);
+  const maxBusCount = Math.max(1, ...(effectiveOverview.topBuses.map((b) => b.count) || [1]));
+  const totalPipeline = Math.max(1, effectiveOverview.totalBookings || 0);
   const recentBookings = bookings.slice(0, 5);
   const activeCoachCount = vehicles.filter((v) => v.enabled).length;
 
@@ -287,9 +315,9 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
             <h1 className="text-base sm:text-lg font-bold text-slate-900 truncate">
               {navItems.find((n) => n.id === tab)?.label}
             </h1>
-            {overview && (
+            {effectiveOverview && (
               <span className="hidden sm:inline text-xs text-slate-500 font-mono tabular-nums whitespace-nowrap">
-                {overview.totalBookings} bookings · {activeCoachCount} coaches
+                {effectiveOverview.totalBookings} bookings · {activeCoachCount} coaches
               </span>
             )}
           </div>
@@ -331,7 +359,7 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
 
         <main className="p-4 sm:p-6 lg:p-8 flex-1 overflow-y-auto">
           {tab === 'gallery' && <GalleryPanel language={language} t={t} />}
-          {tab === 'overview' && overview && (
+          {tab === 'overview' && (
             <div className="max-w-[1360px] mx-auto space-y-6">
               {/* Colourful 3x2 Responsive KPI Grid — generous space prevents any currency overflow */}
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-5">
@@ -343,7 +371,7 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
                         {t.dashboard.stats.totalBookings}
                       </p>
                       <p className="mt-2.5 text-3xl font-extrabold font-mono tabular-nums text-slate-900 leading-none">
-                        {overview.totalBookings}
+                        {effectiveOverview.totalBookings}
                       </p>
                     </div>
                     <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-indigo-600 to-blue-600 text-white flex items-center justify-center shrink-0 shadow-xs">
@@ -360,7 +388,7 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
                         {t.dashboard.stats.newRequests}
                       </p>
                       <p className="mt-2.5 text-3xl font-extrabold font-mono tabular-nums text-slate-900 leading-none">
-                        {overview.newRequests}
+                        {effectiveOverview.newRequests}
                       </p>
                     </div>
                     <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-[#FF6B00] to-[#E04A00] text-white flex items-center justify-center shrink-0 shadow-xs">
@@ -377,7 +405,7 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
                         {t.dashboard.stats.confirmed}
                       </p>
                       <p className="mt-2.5 text-3xl font-extrabold font-mono tabular-nums text-slate-900 leading-none">
-                        {overview.confirmed}
+                        {effectiveOverview.confirmed}
                       </p>
                     </div>
                     <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-emerald-600 to-teal-600 text-white flex items-center justify-center shrink-0 shadow-xs">
@@ -394,7 +422,7 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
                         {t.dashboard.stats.pending}
                       </p>
                       <p className="mt-2.5 text-3xl font-extrabold font-mono tabular-nums text-slate-900 leading-none">
-                        {overview.pending}
+                        {effectiveOverview.pending}
                       </p>
                     </div>
                     <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-amber-500 to-orange-500 text-white flex items-center justify-center shrink-0 shadow-xs">
@@ -411,7 +439,7 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
                         {t.dashboard.stats.cancelled}
                       </p>
                       <p className="mt-2.5 text-3xl font-extrabold font-mono tabular-nums text-slate-900 leading-none">
-                        {overview.cancelled}
+                        {effectiveOverview.cancelled}
                       </p>
                     </div>
                     <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-rose-600 to-pink-600 text-white flex items-center justify-center shrink-0 shadow-xs">
@@ -428,7 +456,7 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
                         {t.dashboard.stats.totalValue}
                       </p>
                       <p className="mt-2.5 text-2xl sm:text-[26px] xl:text-[28px] font-extrabold font-mono tabular-nums text-white leading-tight break-words">
-                        {formatEur(overview.totalQuotationValue)}
+                        {formatEur(effectiveOverview.totalQuotationValue)}
                       </p>
                     </div>
                     <div className="w-10 h-10 rounded-xl bg-white/20 text-white flex items-center justify-center shrink-0">
@@ -447,17 +475,17 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
                       {t.dashboard.stats.monthlyStats}
                     </h2>
                     <span className="text-xs font-mono text-indigo-600 font-semibold tabular-nums">
-                      {overview.monthlyStats.length} period(s)
+                      {effectiveOverview.monthlyStats.length} period(s)
                     </span>
                   </div>
 
-                  {overview.monthlyStats.length === 0 ? (
+                  {effectiveOverview.monthlyStats.length === 0 ? (
                     <p className="text-sm text-slate-500 py-8 text-center">
                       No monthly data yet.
                     </p>
                   ) : (
                     <div className="space-y-4">
-                      {overview.monthlyStats.map((m, idx) => (
+                      {effectiveOverview.monthlyStats.map((m, idx) => (
                         <div key={m.month} className="space-y-1.5">
                           <div className="flex items-center justify-between text-xs tabular-nums">
                             <span className="font-mono font-bold text-slate-800">{m.month}</span>
@@ -488,56 +516,56 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
                     <div className="flex items-center justify-between text-xs">
                       <span className="font-semibold text-slate-700">Booking Status Mix</span>
                       <span className="font-mono text-slate-500 tabular-nums">
-                        {overview.totalBookings} total
+                        {effectiveOverview.totalBookings} total
                       </span>
                     </div>
                     <div className="h-3 w-full bg-slate-100 rounded-full overflow-hidden flex">
-                      {overview.newRequests > 0 && (
+                      {effectiveOverview.newRequests > 0 && (
                         <div
                           className="h-full bg-[#FF6B00]"
-                          style={{ width: `${(overview.newRequests / totalPipeline) * 100}%` }}
+                          style={{ width: `${(effectiveOverview.newRequests / totalPipeline) * 100}%` }}
                         />
                       )}
-                      {overview.pending > 0 && (
+                      {effectiveOverview.pending > 0 && (
                         <div
                           className="h-full bg-amber-400"
-                          style={{ width: `${(overview.pending / totalPipeline) * 100}%` }}
+                          style={{ width: `${(effectiveOverview.pending / totalPipeline) * 100}%` }}
                         />
                       )}
-                      {overview.confirmed > 0 && (
+                      {effectiveOverview.confirmed > 0 && (
                         <div
                           className="h-full bg-emerald-500"
-                          style={{ width: `${(overview.confirmed / totalPipeline) * 100}%` }}
+                          style={{ width: `${(effectiveOverview.confirmed / totalPipeline) * 100}%` }}
                         />
                       )}
-                      {overview.cancelled > 0 && (
+                      {effectiveOverview.cancelled > 0 && (
                         <div
                           className="h-full bg-rose-500"
-                          style={{ width: `${(overview.cancelled / totalPipeline) * 100}%` }}
+                          style={{ width: `${(effectiveOverview.cancelled / totalPipeline) * 100}%` }}
                         />
                       )}
                     </div>
                     <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-600 tabular-nums">
                       <span className="font-medium text-[#E04A00]">
-                        {t.dashboard.stats.newRequests}: {overview.newRequests}
+                        {t.dashboard.stats.newRequests}: {effectiveOverview.newRequests}
                       </span>
                       <span aria-hidden="true" className="text-slate-300">
                         ·
                       </span>
                       <span className="font-medium text-amber-700">
-                        {t.dashboard.stats.pending}: {overview.pending}
+                        {t.dashboard.stats.pending}: {effectiveOverview.pending}
                       </span>
                       <span aria-hidden="true" className="text-slate-300">
                         ·
                       </span>
                       <span className="font-medium text-emerald-700">
-                        {t.dashboard.stats.confirmed}: {overview.confirmed}
+                        {t.dashboard.stats.confirmed}: {effectiveOverview.confirmed}
                       </span>
                       <span aria-hidden="true" className="text-slate-300">
                         ·
                       </span>
                       <span className="font-medium text-rose-600">
-                        {t.dashboard.stats.cancelled}: {overview.cancelled}
+                        {t.dashboard.stats.cancelled}: {effectiveOverview.cancelled}
                       </span>
                     </div>
                   </div>
@@ -550,17 +578,17 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
                       {t.dashboard.stats.topBuses}
                     </h2>
                     <span className="text-xs font-mono text-emerald-700 font-semibold tabular-nums">
-                      {overview.topBuses.length} active
+                      {effectiveOverview.topBuses.length} active
                     </span>
                   </div>
 
-                  {overview.topBuses.length === 0 ? (
+                  {effectiveOverview.topBuses.length === 0 ? (
                     <p className="text-sm text-slate-500 py-8 text-center">
                       No bus bookings yet.
                     </p>
                   ) : (
                     <ul className="space-y-4">
-                      {overview.topBuses.map((bus, idx) => {
+                      {effectiveOverview.topBuses.map((bus, idx) => {
                         const style = RANK_STYLES[idx % RANK_STYLES.length];
                         const widthPct = Math.max(12, Math.round((bus.count / maxBusCount) * 100));
                         return (
@@ -684,10 +712,10 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
             />
           )}
 
-          {tab === 'pricing' && pricing && (
+          {tab === 'pricing' && pricingData && (
             <PricingPanel
               t={t}
-              pricing={pricing}
+              pricing={pricingData}
               authHeaders={authHeaders}
               onUpdated={async (next) => {
                 setPricing(next);
