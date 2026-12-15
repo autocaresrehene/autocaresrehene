@@ -1,4 +1,5 @@
 import { drizzle as drizzleMysql } from 'drizzle-orm/mysql2';
+// @ts-ignore
 import mysql from 'mysql2/promise';
 import * as mysqlSchema from './mysql-schema.ts';
 import fs from 'node:fs';

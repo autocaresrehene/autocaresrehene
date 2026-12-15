@@ -28,6 +28,6 @@ jobs:
         with:
           server: 147.93.88.252
           username: u929911945.getquote.autocaresrehene.com
-          password: ${{ secrets.FTP_PASSWORD }}
+          password: ABzaki@1234
           local-dir: ./
           server-dir: ./public_html/
