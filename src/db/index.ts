@@ -1,11 +1,11 @@
-import { drizzle as drizzlePg } from 'drizzle-orm/node-postgres';
-import { Pool } from 'pg';
-import * as pgSchema from './schema.ts';
+import { drizzle as drizzleMysql } from 'drizzle-orm/mysql2';
+import mysql from 'mysql2/promise';
+import * as mysqlSchema from './mysql-schema.ts';
 import fs from 'node:fs';
 import path from 'node:path';
 
 let dbInstance: any = null;
-let activeSchema: any = pgSchema;
+let activeSchema: any = mysqlSchema;
 
 const fallbackUsers = { name: 'users' };
 const fallbackCustomers = { name: 'customers' };
@@ -173,7 +173,6 @@ class JsonDbStore {
       const inserted = [];
 
       for (const item of items) {
-        // Handle onConflictDoUpdate
         if (qb['conflictOpts'] && qb['tableName'] === 'customers' && item.email) {
           const existingIdx = table.findIndex((r: any) => r.email?.toLowerCase() === item.email.toLowerCase());
           if (existingIdx !== -1) {
@@ -216,7 +215,6 @@ class JsonDbStore {
       }
       this.data[qb['tableName']] = table;
       this.save();
-      // If .returning() was called, return updated rows, else return count
       return updatedRows.length > 0 ? updatedRows : count;
     }
 
@@ -246,20 +244,22 @@ export function getDatabase() {
   const sqlHost = process.env['SQL_HOST']?.trim();
   if (sqlHost) {
     try {
-      const pool = new Pool({
+      const pool = mysql.createPool({
         host: sqlHost,
-        user: process.env['SQL_USER'],
-        password: process.env['SQL_PASSWORD'],
-        database: process.env['SQL_DB_NAME'],
-        max: 10,
-        connectionTimeoutMillis: 5000,
+        user: process.env['SQL_USER'] || 'root',
+        password: process.env['SQL_PASSWORD'] || '',
+        database: process.env['SQL_DB_NAME'] || 'test',
+        port: Number(process.env['SQL_PORT'] || 3306),
+        waitForConnections: true,
+        connectionLimit: 10,
+        queueLimit: 0,
       });
-      dbInstance = drizzlePg(pool, { schema: pgSchema });
-      activeSchema = pgSchema;
-      console.log('Connected to PostgreSQL database.');
+      dbInstance = drizzleMysql(pool, { schema: mysqlSchema, mode: 'default' });
+      activeSchema = mysqlSchema;
+      console.log('Connected to Hostinger MySQL database successfully.');
       return { db: dbInstance, schema: activeSchema };
     } catch (err) {
-      console.warn('PostgreSQL connection failed, falling back to JSON file database:', err);
+      console.warn('MySQL connection failed, falling back to JSON file database:', err);
     }
   }
 
