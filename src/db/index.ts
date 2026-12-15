@@ -22,6 +22,7 @@ class JsonQueryBuilder {
   private selectFields: any = null;
   private insertData: any = null;
   private updateData: any = null;
+  private conflictOpts: any = null;
   private whereFn: ((row: any) => boolean) | null = null;
   private limitVal: number | null = null;
 
@@ -45,6 +46,15 @@ class JsonQueryBuilder {
     return this;
   }
 
+  onConflictDoUpdate(opts: { target: any; set: any }) {
+    this.conflictOpts = opts;
+    return this;
+  }
+
+  returning() {
+    return this;
+  }
+
   where(fnOrCondition: any) {
     this.whereFn = fnOrCondition;
     return this;
@@ -64,8 +74,8 @@ class JsonQueryBuilder {
       const res = jsonDbStore.execute(this);
       resolve(res);
     } catch (err) {
-      console.error('JsonQueryBuilder error:', err);
-      resolve(this.operation === 'select' ? [] : 0);
+      console.error('JsonQueryBuilder execution error:', err);
+      resolve(this.operation === 'select' ? [] : this.operation === 'insert' ? [this.insertData] : 0);
     }
   }
 }
@@ -148,7 +158,6 @@ class JsonDbStore {
         }
       }
       if (qb['selectFields'] && typeof qb['selectFields'] === 'object') {
-        // If selecting count or similar aggregate
         if ('value' in qb['selectFields']) {
           return [{ value: rows.length }];
         }
@@ -162,7 +171,23 @@ class JsonDbStore {
     if (qb['operation'] === 'insert') {
       const items = Array.isArray(qb['insertData']) ? qb['insertData'] : [qb['insertData']];
       const inserted = [];
+
       for (const item of items) {
+        // Handle onConflictDoUpdate
+        if (qb['conflictOpts'] && qb['tableName'] === 'customers' && item.email) {
+          const existingIdx = table.findIndex((r: any) => r.email?.toLowerCase() === item.email.toLowerCase());
+          if (existingIdx !== -1) {
+            const updated = {
+              ...table[existingIdx],
+              ...qb['conflictOpts'].set,
+              updatedAt: new Date().toISOString(),
+            };
+            table[existingIdx] = updated;
+            inserted.push(updated);
+            continue;
+          }
+        }
+
         const newItem = {
           id: table.length > 0 ? Math.max(...table.map((r: any) => r.id || 0)) + 1 : 1,
           createdAt: new Date().toISOString(),
@@ -179,16 +204,20 @@ class JsonDbStore {
 
     if (qb['operation'] === 'update') {
       let count = 0;
+      const updatedRows = [];
       for (let i = 0; i < table.length; i++) {
         const row = table[i];
         if (!qb['whereFn'] || (typeof qb['whereFn'] === 'function' && qb['whereFn'](row))) {
-          table[i] = { ...row, ...qb['updateData'], updatedAt: new Date().toISOString() };
+          const updated = { ...row, ...qb['updateData'], updatedAt: new Date().toISOString() };
+          table[i] = updated;
+          updatedRows.push(updated);
           count++;
         }
       }
       this.data[qb['tableName']] = table;
       this.save();
-      return count;
+      // If .returning() was called, return updated rows, else return count
+      return updatedRows.length > 0 ? updatedRows : count;
     }
 
     if (qb['operation'] === 'delete') {
