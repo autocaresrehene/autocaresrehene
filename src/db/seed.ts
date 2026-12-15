@@ -1,7 +1,6 @@
 import crypto from 'node:crypto';
 import { count, eq } from 'drizzle-orm';
-import { db } from './index.ts';
-import { pricingSettings, users, vehicles } from './schema.ts';
+import { db, pricingSettings, users, vehicles } from './index.ts';
 
 export function hashPassword(password: string): string {
   const salt = crypto.randomBytes(16).toString('hex');
