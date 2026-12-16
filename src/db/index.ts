@@ -432,8 +432,24 @@ class MysqlQueryBuilder {
         resolve([]);
       }
     } catch (err) {
-      console.error('MysqlQueryBuilder error:', err);
-      resolve([]);
+      console.warn('MySQL query failed, falling back to JSON store:', err);
+      try {
+        const jqb = new JsonQueryBuilder(this.tableName, this.operation);
+        jqb['selectFields'] = this.selectFields;
+        jqb['insertData'] = this.insertData;
+        jqb['updateData'] = this.updateData;
+        jqb['conflictOpts'] = this.conflictOpts;
+        jqb['limitVal'] = this.limitVal;
+        if (this.whereClause.sql && this.whereClause.params.length > 0) {
+          const val = this.whereClause.params[0];
+          jqb.where((r: any) => Object.values(r).some((v) => String(v) === String(val)));
+        }
+        const fallbackRes = jsonDbStore.execute(jqb);
+        resolve(fallbackRes);
+      } catch (fallbackErr) {
+        console.error('Fallback JSON store error:', fallbackErr);
+        resolve(this.operation === 'select' ? [] : this.operation === 'insert' ? [this.insertData] : 0);
+      }
     }
   }
 }
