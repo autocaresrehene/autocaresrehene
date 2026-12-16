@@ -5,7 +5,7 @@ import { db } from '../db/index.ts';
 import { users } from '../db/schema.ts';
 
 const SESSION_SECRET =
-  process.env['SESSION_SECRET'] || crypto.randomBytes(32).toString('hex');
+  process.env['SESSION_SECRET'] || 'autocares_rehene_persistent_secret_2026_hostinger_fixed';
 const SESSION_TTL_MS = 12 * 60 * 60 * 1000; // 12 hours
 
 export interface OwnerSessionPayload {
