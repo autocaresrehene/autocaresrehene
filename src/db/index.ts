@@ -170,7 +170,7 @@ class JsonDbStore {
         const camel = colName.replace(/_([a-z])/g, (_, g) => g.toUpperCase());
         const snake = colName.replace(/[A-Z]/g, (letter) => `_${letter.toLowerCase()}`);
         const rowVal = row[colName] ?? row[camel] ?? row[snake];
-        return rowVal === paramVal;
+        return rowVal === paramVal || String(rowVal) === String(paramVal);
       }
     }
     return true;

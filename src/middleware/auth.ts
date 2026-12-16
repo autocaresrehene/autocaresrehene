@@ -85,28 +85,28 @@ export async function requireOwnerAuth(
   // 1. Try local signed owner session token
   const localSession = verifyOwnerToken(token);
   if (localSession) {
+    const isMaster = localSession.email === 'autocaresrehene.es@gmail.com';
+    if (isMaster) {
+      req.owner = {
+        userId: localSession.userId || 1,
+        email: 'autocaresrehene.es@gmail.com',
+        role: 'owner',
+        mustChangePassword: localSession.mustChangePassword || false,
+        authMethod: localSession.authMethod || 'password',
+        exp: localSession.exp,
+      };
+      next();
+      return;
+    }
+
     try {
-      const isMaster = localSession.email === 'autocaresrehene.es@gmail.com';
       const [dbUser] = await db
         .select()
         .from(users)
         .where(eq(users.id, localSession.userId))
         .limit(1);
 
-      if (!dbUser && isMaster) {
-        req.owner = {
-          userId: localSession.userId || 1,
-          email: 'autocaresrehene.es@gmail.com',
-          role: 'owner',
-          mustChangePassword: false,
-          authMethod: localSession.authMethod,
-          exp: localSession.exp,
-        };
-        next();
-        return;
-      }
-
-      if (!dbUser || (dbUser.role !== 'owner' && !isMaster)) {
+      if (!dbUser || dbUser.role !== 'owner') {
         res.status(403).json({ error: 'Forbidden: Owner account not found' });
         return;
       }
