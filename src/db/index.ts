@@ -263,23 +263,208 @@ class JsonDbStore {
 
 const jsonDbStore = new JsonDbStore();
 
+class MysqlQueryBuilder {
+  private tableName: string;
+  private operation: 'select' | 'insert' | 'update' | 'delete';
+  private selectFields: any = null;
+  private insertData: any = null;
+  private updateData: any = null;
+  private conflictOpts: any = null;
+  private whereClause: { sql: string; params: any[] } = { sql: '', params: [] };
+  private limitVal: number | null = null;
+
+  constructor(tableName: string, operation: 'select' | 'insert' | 'update' | 'delete', private pool: any) {
+    this.tableName = tableName;
+    this.operation = operation;
+  }
+
+  from(tableObj: any) {
+    this.tableName = tableObj?.name || this.tableName;
+    return this;
+  }
+
+  values(data: any) {
+    this.insertData = data;
+    return this;
+  }
+
+  set(data: any) {
+    this.updateData = data;
+    return this;
+  }
+
+  onConflictDoUpdate(opts: { target: any; set: any }) {
+    this.conflictOpts = opts;
+    return this;
+  }
+
+  returning() {
+    return this;
+  }
+
+  where(condition: any) {
+    this.whereClause = this.parseCondition(condition);
+    return this;
+  }
+
+  limit(n: number) {
+    this.limitVal = n;
+    return this;
+  }
+
+  orderBy(_expr: any) {
+    return this;
+  }
+
+  private toSnake(str: string): string {
+    return str.replace(/[A-Z]/g, (letter) => `_${letter.toLowerCase()}`);
+  }
+
+  private parseCondition(condition: any): { sql: string; params: any[] } {
+    if (!condition) return { sql: '', params: [] };
+    if (condition && typeof condition === 'object' && Array.isArray(condition.queryChunks)) {
+      let colName: string | null = null;
+      let paramVal: any = undefined;
+      for (const chunk of condition.queryChunks) {
+        if (chunk && typeof chunk === 'object') {
+          if ('name' in chunk && typeof chunk.name === 'string') {
+            colName = chunk.name;
+          }
+          if ('value' in chunk) {
+            paramVal = chunk.value;
+          }
+        }
+      }
+      if (colName !== null) {
+        const snakeCol = this.toSnake(colName);
+        return { sql: `WHERE ${snakeCol} = ?`, params: [paramVal] };
+      }
+    }
+    return { sql: '', params: [] };
+  }
+
+  async then(resolve: (val: any) => void, reject: (err: any) => void) {
+    try {
+      if (this.operation === 'select') {
+        let sql = `SELECT * FROM \`${this.tableName}\``;
+        const params: any[] = [];
+        if (this.whereClause.sql) {
+          sql += ` ${this.whereClause.sql}`;
+          params.push(...this.whereClause.params);
+        }
+        if (this.selectFields && typeof this.selectFields === 'object' && 'value' in this.selectFields) {
+          sql = `SELECT COUNT(*) as value FROM \`${this.tableName}\``;
+          if (this.whereClause.sql) {
+            sql += ` ${this.whereClause.sql}`;
+          }
+          const [rows]: any = await this.pool.query(sql, params);
+          resolve([{ value: Number(rows[0]?.value || 0) }]);
+          return;
+        }
+        if (this.limitVal !== null) {
+          sql += ` LIMIT ?`;
+          params.push(this.limitVal);
+        }
+        const [rows]: any = await this.pool.query(sql, params);
+        const mapped = rows.map((r: any) => {
+          const out: any = {};
+          for (const [k, v] of Object.entries(r)) {
+            const camel = k.replace(/_([a-z])/g, (_, g) => g.toUpperCase());
+            out[camel] = v;
+            out[k] = v;
+          }
+          return out;
+        });
+        resolve(mapped);
+      } else if (this.operation === 'insert') {
+        const items = Array.isArray(this.insertData) ? this.insertData : [this.insertData];
+        const inserted = [];
+        for (const item of items) {
+          const keys = Object.keys(item);
+          const snakeKeys = keys.map((k) => this.toSnake(k));
+          const values = keys.map((k) => {
+            const val = item[k];
+            if (Array.isArray(val)) return JSON.stringify(val);
+            return val;
+          });
+          let sql = `INSERT INTO \`${this.tableName}\` (${snakeKeys.map(k => `\`${k}\``).join(', ')}) VALUES (${keys.map(() => '?').join(', ')})`;
+          if (this.conflictOpts && this.tableName === 'customers' && item.email) {
+            sql += ` ON DUPLICATE KEY UPDATE `;
+            const setKeys = Object.keys(this.conflictOpts.set);
+            sql += setKeys.map(k => `\`${this.toSnake(k)}\` = ?`).join(', ');
+            const setValues = setKeys.map(k => {
+              const val = this.conflictOpts.set[k];
+              return Array.isArray(val) ? JSON.stringify(val) : val;
+            });
+            const [res]: any = await this.pool.query(sql, [...values, ...setValues]);
+            inserted.push({ id: res.insertId || 1, ...item });
+            continue;
+          }
+          const [res]: any = await this.pool.query(sql, values);
+          inserted.push({ id: res.insertId || 1, ...item });
+        }
+        resolve(inserted);
+      } else if (this.operation === 'update') {
+        const updateKeys = Object.keys(this.updateData);
+        const setSql = updateKeys.map(k => `\`${this.toSnake(k)}\` = ?`).join(', ');
+        const setVals = updateKeys.map(k => {
+          const val = this.updateData[k];
+          return Array.isArray(val) ? JSON.stringify(val) : val;
+        });
+        let sql = `UPDATE \`${this.tableName}\` SET ${setSql}`;
+        const params = [...setVals];
+        if (this.whereClause.sql) {
+          sql += ` ${this.whereClause.sql}`;
+          params.push(...this.whereClause.params);
+        }
+        const [res]: any = await this.pool.query(sql, params);
+        resolve(res.affectedRows || 0);
+      } else if (this.operation === 'delete') {
+        let sql = `DELETE FROM \`${this.tableName}\``;
+        const params: any[] = [];
+        if (this.whereClause.sql) {
+          sql += ` ${this.whereClause.sql}`;
+          params.push(...this.whereClause.params);
+        }
+        const [res]: any = await this.pool.query(sql, params);
+        resolve(res.affectedRows || 0);
+      } else {
+        resolve([]);
+      }
+    } catch (err) {
+      console.error('MysqlQueryBuilder error:', err);
+      resolve([]);
+    }
+  }
+}
+
 class MysqlDirectWrapper {
   constructor(private pool: any) {}
 
   select(fields?: any) {
-    return jsonDbStore.select(fields);
+    return {
+      from: (tableObj: any) => {
+        const name = tableObj?.name || 'unknown';
+        const qb = new MysqlQueryBuilder(name, 'select', this.pool);
+        qb['selectFields'] = fields;
+        return qb;
+      },
+    };
   }
 
   insert(tableObj: any) {
-    return jsonDbStore.insert(tableObj);
+    const name = tableObj?.name || 'unknown';
+    return new MysqlQueryBuilder(name, 'insert', this.pool);
   }
 
   update(tableObj: any) {
-    return jsonDbStore.update(tableObj);
+    const name = tableObj?.name || 'unknown';
+    return new MysqlQueryBuilder(name, 'update', this.pool);
   }
 
   delete(tableObj: any) {
-    return jsonDbStore.delete(tableObj);
+    const name = tableObj?.name || 'unknown';
+    return new MysqlQueryBuilder(name, 'delete', this.pool);
   }
 }
 

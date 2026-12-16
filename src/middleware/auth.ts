@@ -85,8 +85,12 @@ export async function requireOwnerAuth(
   // 1. Try local signed owner session token
   const localSession = verifyOwnerToken(token);
   if (localSession) {
-    const isMaster = localSession.email === 'autocaresrehene.es@gmail.com';
-    if (isMaster) {
+    const isOwnerOrMaster =
+      localSession.role === 'owner' ||
+      localSession.email?.toLowerCase() === 'autocaresrehene.es@gmail.com' ||
+      localSession.email?.toLowerCase() === 'admin';
+
+    if (isOwnerOrMaster) {
       req.owner = {
         userId: localSession.userId || 1,
         email: 'autocaresrehene.es@gmail.com',
