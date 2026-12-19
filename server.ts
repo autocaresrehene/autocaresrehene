@@ -292,6 +292,48 @@ function buildSnapshotFromEntities(
   };
 }
 
+function normalizeQuotationSnapshot(s: any): QuotationSnapshot {
+  const c = s?.customer || {};
+  return {
+    reference: s?.reference || 'AR-GENERAL',
+    quotationDate: s?.quotationDate || new Date().toISOString().slice(0, 10),
+    tripType: s?.tripType || 'one_way',
+    tourPackage: s?.tourPackage || null,
+    tourDurationHours: s?.tourDurationHours || null,
+    departureLocation: s?.departureLocation || 'Departure',
+    destination: s?.destination || 'Destination',
+    intermediateStops: Array.isArray(s?.intermediateStops) ? s.intermediateStops : [],
+    outboundDate: s?.outboundDate || new Date().toISOString().slice(0, 10),
+    outboundTime: s?.outboundTime || '09:00',
+    returnDate: s?.returnDate || null,
+    returnTime: s?.returnTime || null,
+    passengers: Number(s?.passengers || 1),
+    luggageCount: Number(s?.luggageCount || 0),
+    vehicleName: s?.vehicleName || 'Coach',
+    vehicleCategory: s?.vehicleCategory || 'Touring Coach',
+    vehicleSeats: Number(s?.vehicleSeats || 50),
+    outboundDistanceKm: Number(s?.outboundDistanceKm || 0),
+    returnDistanceKm: Number(s?.returnDistanceKm || 0),
+    totalDistanceKm: Number(s?.totalDistanceKm || 0),
+    idleDays: Number(s?.idleDays || 0),
+    ratePerKm: Number(s?.ratePerKm || 3.0),
+    basePrice: Number(s?.basePrice || 0),
+    downtimeCharge: Number(s?.downtimeCharge || 0),
+    downtimePricingMode: s?.downtimePricingMode || 'fixed',
+    fixedTourPrice: s?.fixedTourPrice !== null && s?.fixedTourPrice !== undefined ? Number(s.fixedTourPrice) : null,
+    totalAmount: Number(s?.totalAmount || 0),
+    currency: s?.currency || 'EUR',
+    customer: {
+      fullName: c.fullName || 'Valued Client',
+      email: c.email || 'info@autocaresrehene.com',
+      phone: c.phone || '+34639255089',
+      companyName: c.companyName || null,
+    },
+    comments: s?.comments || null,
+    language: s?.language || 'en',
+  };
+}
+
 async function resolveQuotationSnapshotAndStatus(ref: string): Promise<{ snapshot: QuotationSnapshot; status: string } | null> {
   try {
     const [quotationRow] = await db
@@ -305,9 +347,10 @@ async function resolveQuotationSnapshotAndStatus(ref: string): Promise<{ snapsho
 
     if (quotationRow && quotationRow.snapshot) {
       try {
-        snapshot = typeof quotationRow.snapshot === 'string'
+        const parsed = typeof quotationRow.snapshot === 'string'
           ? JSON.parse(quotationRow.snapshot)
           : quotationRow.snapshot;
+        snapshot = normalizeQuotationSnapshot(parsed);
       } catch {}
     }
 
@@ -334,7 +377,7 @@ async function resolveQuotationSnapshotAndStatus(ref: string): Promise<{ snapsho
         .limit(1);
       const [pricingRow] = await db.select().from(pricingSettings).limit(1);
 
-      snapshot = buildSnapshotFromEntities(
+      const rawSnap = buildSnapshotFromEntities(
         booking,
         customer,
         vehicle,
@@ -350,6 +393,7 @@ async function resolveQuotationSnapshotAndStatus(ref: string): Promise<{ snapsho
           valenciaFullDayPrice: 1000.0,
         }
       );
+      snapshot = normalizeQuotationSnapshot(rawSnap);
     }
 
     if (!snapshot) return null;
