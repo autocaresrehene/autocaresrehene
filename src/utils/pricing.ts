@@ -218,7 +218,7 @@ export function filterAvailableVehicles(
   const effectiveEnd = endDate || startDate;
   const pax = typeof passengers === 'number' && passengers > 0 ? passengers : 1;
   return vehicles
-    .filter((v) => v.enabled && v.seats >= pax)
+    .filter((v) => v.enabled && Number(v.seats) >= pax)
     .filter((v) => {
       if (!startDate || !effectiveEnd) return true;
       const conflicting = blocks.some(
