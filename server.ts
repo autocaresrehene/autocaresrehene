@@ -336,68 +336,64 @@ function normalizeQuotationSnapshot(s: any): QuotationSnapshot {
 
 async function resolveQuotationSnapshotAndStatus(ref: string): Promise<{ snapshot: QuotationSnapshot; status: string } | null> {
   try {
-    const [quotationRow] = await db
-      .select()
-      .from(quotations)
-      .where(eq(quotations.reference, ref))
-      .limit(1);
-
-    let snapshot: QuotationSnapshot | null = null;
-    let bookingStatus = 'new';
-
-    if (quotationRow && quotationRow.snapshot) {
-      try {
-        const parsed = typeof quotationRow.snapshot === 'string'
-          ? JSON.parse(quotationRow.snapshot)
-          : quotationRow.snapshot;
-        snapshot = normalizeQuotationSnapshot(parsed);
-      } catch {}
-    }
-
     const [booking] = await db
       .select()
       .from(bookings)
       .where(eq(bookings.reference, ref))
       .limit(1);
 
-    if (booking) {
-      bookingStatus = booking.status;
+    if (!booking) {
+      const [quotationRow] = await db
+        .select()
+        .from(quotations)
+        .where(eq(quotations.reference, ref))
+        .limit(1);
+      if (quotationRow && quotationRow.snapshot) {
+        try {
+          const parsed = typeof quotationRow.snapshot === 'string'
+            ? JSON.parse(quotationRow.snapshot)
+            : quotationRow.snapshot;
+          return { snapshot: normalizeQuotationSnapshot(parsed), status: 'new' };
+        } catch {}
+      }
+      return null;
     }
 
-    if (!snapshot && booking) {
-      const [customer] = await db
-        .select()
-        .from(customers)
-        .where(eq(customers.id, booking.customerId))
-        .limit(1);
-      const [vehicle] = await db
-        .select()
-        .from(vehicles)
-        .where(eq(vehicles.id, booking.vehicleId))
-        .limit(1);
-      const [pricingRow] = await db.select().from(pricingSettings).limit(1);
+    const [customer] = await db
+      .select()
+      .from(customers)
+      .where(eq(customers.id, booking.customerId))
+      .limit(1);
+    const [vehicle] = await db
+      .select()
+      .from(vehicles)
+      .where(eq(vehicles.id, booking.vehicleId))
+      .limit(1);
+    const [pricingRow] = await db.select().from(pricingSettings).limit(1);
 
-      const rawSnap = buildSnapshotFromEntities(
-        booking,
-        customer,
-        vehicle,
-        pricingRow ? mapPricing(pricingRow) : {
+    const pricing = pricingRow
+      ? mapPricing(pricingRow)
+      : {
           id: 1,
           oneWayRatePerKm: 3.0,
           returnRatePerKm: 1.5,
           defaultDowntimeFee: 400.0,
-          downtimePricingMode: 'fixed',
+          downtimePricingMode: 'fixed' as const,
           valenciaHalfDayDurationHours: 5,
           valenciaHalfDayPrice: 500.0,
           valenciaFullDayDurationHours: 10,
           valenciaFullDayPrice: 1000.0,
-        }
-      );
-      snapshot = normalizeQuotationSnapshot(rawSnap);
-    }
+        };
 
-    if (!snapshot) return null;
-    return { snapshot, status: bookingStatus };
+    const rawSnap = buildSnapshotFromEntities(
+      booking,
+      customer || { fullName: 'Valued Client', email: 'info@autocaresrehene.com', phone: '+34639255089', companyName: null },
+      vehicle || { id: booking.vehicleId, name: 'Coach', category: 'Touring Coach', seats: 50 },
+      pricing
+    );
+    const snapshot = normalizeQuotationSnapshot(rawSnap);
+
+    return { snapshot, status: booking.status };
   } catch (err) {
     console.error('resolveQuotationSnapshotAndStatus error:', err);
     return null;
