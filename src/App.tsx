@@ -57,6 +57,39 @@ function upsertMeta(attr: 'name' | 'property', key: string, value: string) {
   el.setAttribute('content', value);
 }
 
+class QuotationErrorBoundary extends React.Component<
+  { children: React.ReactNode; onReset: () => void },
+  { hasError: boolean; errorMessage: string }
+> {
+  state = { hasError: false, errorMessage: '' };
+  static getDerivedStateFromError(error: Error) {
+    return { hasError: true, errorMessage: error.message || 'Rendering error' };
+  }
+  componentDidCatch(error: Error, info: React.ErrorInfo) {
+    console.error('QuotationErrorBoundary caught:', error, info);
+  }
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div className="max-w-xl mx-auto px-4 py-28 text-center">
+          <div className="ar-glass rounded-3xl p-8 space-y-4">
+            <h2 className="text-xl font-bold text-white">Unable to display quotation</h2>
+            <p className="text-xs text-neutral-300 font-mono">{this.state.errorMessage}</p>
+            <button
+              type="button"
+              onClick={this.props.onReset}
+              className="px-5 py-2.5 text-sm font-semibold text-white bg-gradient-to-r from-[#FF7526] to-[#E04A00] rounded-xl cursor-pointer"
+            >
+              Back to Home / Book Another
+            </button>
+          </div>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
+
 export default function App() {
   const [route, setRoute] = useState<AppRoute>(() =>
     parseRoute(typeof window !== 'undefined' ? window.location.pathname : '/')
@@ -438,21 +471,23 @@ export default function App() {
 
           <main className="flex-1 w-full">
             {route.view === 'quotation' ? (
-              <Suspense
-                fallback={
-                  <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-24 flex flex-col items-center justify-center gap-3 text-center">
-                    <Loader2 className="w-7 h-7 animate-spin text-[#FF6B1A]" aria-hidden="true" />
-                    <p className="text-sm text-neutral-300">Loading quotation...</p>
-                  </div>
-                }
-              >
-                <QuotationResultsView
-                  reference={route.reference}
-                  language={language}
-                  t={t}
-                  onBookAnother={() => navigate('/')}
-                />
-              </Suspense>
+              <QuotationErrorBoundary onReset={() => navigate('/')}>
+                <Suspense
+                  fallback={
+                    <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-24 flex flex-col items-center justify-center gap-3 text-center">
+                      <Loader2 className="w-7 h-7 animate-spin text-[#FF6B1A]" aria-hidden="true" />
+                      <p className="text-sm text-neutral-300">Loading quotation...</p>
+                    </div>
+                  }
+                >
+                  <QuotationResultsView
+                    reference={route.reference}
+                    language={language}
+                    t={t}
+                    onBookAnother={() => navigate('/')}
+                  />
+                </Suspense>
+              </QuotationErrorBoundary>
             ) : loadingBootstrap && !bootstrap ? (
               <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-28 flex flex-col items-center justify-center gap-4 text-center">
                 <div className="w-14 h-14 rounded-2xl ar-glass flex items-center justify-center">
