@@ -141,16 +141,7 @@ export const BookingEngine: React.FC<BookingEngineProps> = ({
     [compatibleVehicles, selectedVehicleId]
   );
 
-  useEffect(() => {
-    if (typeof passengers === 'number' && passengers > 0) {
-      if (!selectedVehicle || selectedVehicle.seats < passengers) {
-        const best = compatibleVehicles.find((v) => v.seats >= passengers) || vehicles.find((v) => v.enabled && v.seats >= passengers);
-        if (best) {
-          setSelectedVehicleId(best.id);
-        }
-      }
-    }
-  }, [passengers, selectedVehicle, compatibleVehicles, vehicles]);
+
 
   const idleDays = useMemo(
     () => (tripType === 'return' ? calculateIdleDays(outboundDate, returnDate) : 0),
@@ -234,10 +225,7 @@ export const BookingEngine: React.FC<BookingEngineProps> = ({
 
   const handleNext = () => {
     if (step === 2 && validateStep2()) {
-      // Auto-preselect first compatible coach if none selected
-      if (!selectedVehicle && compatibleVehicles.length > 0) {
-        setSelectedVehicleId(compatibleVehicles[0].id);
-      }
+
       setStep(3);
       window.scrollTo({ top: 0, behavior: 'smooth' });
     } else if (step === 3 && validateStep3()) {
