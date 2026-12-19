@@ -143,7 +143,7 @@ export default function App() {
       window.history.pushState({}, '', path);
     }
     setRoute(parseRoute(path));
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    window.scrollTo(0, 0);
   }, []);
 
   const navigateToSection = useCallback((sectionId: string) => {
@@ -469,7 +469,7 @@ export default function App() {
             onNavigateSection={navigateToSection}
           />
 
-          <main className="flex-1 w-full">
+          <main className="flex-1 w-full flex flex-col">
             {route.view === 'quotation' ? (
               <QuotationErrorBoundary onReset={() => navigate('/')}>
                 <Suspense
