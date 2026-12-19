@@ -217,6 +217,16 @@ function fmtEur(n: number): string {
   })}`;
 }
 
+function formatDateDDMMYYYY(dateStr?: string | null): string {
+  if (!dateStr) return '';
+  const parts = dateStr.split('-');
+  if (parts.length === 3) {
+    const [year, month, day] = parts;
+    return `${day}-${month}-${year}`;
+  }
+  return dateStr;
+}
+
 export async function generateQuotationPdfBuffer(
   snapshot: QuotationSnapshot
 ): Promise<Buffer> {
@@ -307,7 +317,7 @@ export async function generateQuotationPdfBuffer(
       .font(fontRegular)
       .fontSize(8.5)
       .fillColor(charcoal)
-      .text(`${L.date}: ${snapshot.quotationDate}`, 44, 65, {
+      .text(`${L.date}: ${formatDateDDMMYYYY(snapshot.quotationDate)}`, 44, 65, {
         width: contentWidth,
         align: 'right',
       })
@@ -401,11 +411,11 @@ export async function generateQuotationPdfBuffer(
     if (snapshot.intermediateStops && snapshot.intermediateStops.length > 0) {
       rows.push([L.stops, snapshot.intermediateStops.join(' -> ')]);
     }
-    rows.push([L.outboundDate, `${snapshot.outboundDate}  ${snapshot.outboundTime}`]);
+    rows.push([L.outboundDate, `${formatDateDDMMYYYY(snapshot.outboundDate)}  ${snapshot.outboundTime}`]);
     if (snapshot.tripType === 'return' && snapshot.returnDate) {
       rows.push([
         L.returnDate,
-        `${snapshot.returnDate}${snapshot.returnTime ? `  ${snapshot.returnTime}` : ''}`,
+        `${formatDateDDMMYYYY(snapshot.returnDate)}${snapshot.returnTime ? `  ${snapshot.returnTime}` : ''}`,
       ]);
     }
     if (snapshot.tripType !== 'valencia_tour') {
