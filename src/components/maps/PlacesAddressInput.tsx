@@ -170,22 +170,7 @@ export const PlacesAddressInput: React.FC<PlacesAddressInputProps> = ({
         </p>
       )}
 
-      {open && error && (
-        <div
-          role="alert"
-          className="mt-1.5 flex items-center justify-between gap-2 px-3 py-2 text-xs bg-red-500/15 border border-red-500/30 text-red-300 rounded-xl"
-        >
-          <span>Google Places autocomplete error.</span>
-          <button
-            type="button"
-            onClick={retry}
-            className="inline-flex items-center gap-1 font-semibold underline cursor-pointer shrink-0"
-          >
-            <RefreshCw className="w-3 h-3" />
-            {retryLabel}
-          </button>
-        </div>
-      )}
+
 
       {open && suggestions.length > 0 && (
         <ul
