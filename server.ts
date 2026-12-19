@@ -550,21 +550,26 @@ async function startServer() {
         }
       }
 
-      const [vehicle] = await db
+      let [vehicle] = await db
         .select()
         .from(vehicles)
         .where(and(eq(vehicles.id, data.vehicleId), eq(vehicles.enabled, true)))
         .limit(1);
 
-      if (!vehicle) {
-        res.status(404).json({ error: 'Selected coach is not available.' });
-        return;
-      }
-      if (vehicle.seats < data.passengers) {
-        res.status(400).json({
-          error: `Selected coach has ${vehicle.seats} seats, which is fewer than ${data.passengers} passengers.`,
-        });
-        return;
+      if (!vehicle || vehicle.seats < data.passengers) {
+        const allEnabledVehicles = await db
+          .select()
+          .from(vehicles)
+          .where(eq(vehicles.enabled, true));
+        const fitting = allEnabledVehicles
+          .filter((v: any) => v.seats >= data.passengers)
+          .sort((a: any, b: any) => a.seats - b.seats);
+        if (fitting.length > 0) {
+          vehicle = fitting[0];
+        } else if (!vehicle) {
+          res.status(404).json({ error: 'Selected coach is not available.' });
+          return;
+        }
       }
 
       // Prevent double booking against existing vehicle_availability blocks
