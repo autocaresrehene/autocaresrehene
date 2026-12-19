@@ -78,14 +78,14 @@ export const BookingEngine: React.FC<BookingEngineProps> = ({
   const [routeError, setRouteError] = useState<string | null>(null);
 
   // Schedule
-  const [outboundDate, setOutboundDate] = useState<string>(() => getDefaultDate(7));
+  const [outboundDate, setOutboundDate] = useState<string>('');
   const [outboundTime, setOutboundTime] = useState<string>('09:00');
-  const [returnDate, setReturnDate] = useState<string>(() => getDefaultDate(9));
+  const [returnDate, setReturnDate] = useState<string>('');
   const [returnTime, setReturnTime] = useState<string>('18:00');
 
   // Group & Bus
-  const [passengers, setPassengers] = useState<number>(30);
-  const [luggageCount, setLuggageCount] = useState<number>(30);
+  const [passengers, setPassengers] = useState<number | ''>('');
+  const [luggageCount, setLuggageCount] = useState<number | ''>('');
   const [selectedVehicleId, setSelectedVehicleId] = useState<number | null>(null);
 
   // Customer info
@@ -196,7 +196,7 @@ export const BookingEngine: React.FC<BookingEngineProps> = ({
 
   const validateStep3 = (): boolean => {
     const nextErrors: Record<string, string> = {};
-    if (passengers < 1) {
+    if (typeof passengers !== 'number' || passengers < 1) {
       nextErrors.passengers = t.form.validation.passengersInvalid;
     }
     if (!selectedVehicle) {
@@ -258,8 +258,8 @@ export const BookingEngine: React.FC<BookingEngineProps> = ({
           outboundTime,
           returnDate: tripType === 'return' ? returnDate : null,
           returnTime: tripType === 'return' ? returnTime : null,
-          passengers,
-          luggageCount,
+          passengers: typeof passengers === 'number' ? passengers : 1,
+          luggageCount: typeof luggageCount === 'number' ? luggageCount : 0,
           vehicleId: selectedVehicle.id,
           outboundDistanceKm: tripType === 'valencia_tour' ? 0 : computedRoute?.outboundKm ?? 0,
           returnDistanceKm: tripType === 'return' ? computedRoute?.returnKm ?? 0 : 0,
@@ -697,7 +697,7 @@ export const BookingEngine: React.FC<BookingEngineProps> = ({
                 }}
                 onSelectFleetVehicle={(vehicle) => {
                   setSelectedVehicleId(vehicle.id);
-                  setPassengers((prev) => Math.min(prev, vehicle.seats));
+                  setPassengers((prev) => Math.min(typeof prev === 'number' ? prev : vehicle.seats, vehicle.seats));
                   scrollToTopDirect();
                   selectTripTypeAndAdvance(tripType);
                 }}
@@ -1097,7 +1097,7 @@ export const BookingEngine: React.FC<BookingEngineProps> = ({
                     <button
                       type="button"
                       aria-label="Decrease passengers"
-                      onClick={() => setPassengers((p) => Math.max(1, p - 1))}
+                      onClick={() => setPassengers((p) => Math.max(1, (typeof p === 'number' ? p : 1) - 1))}
                       className="w-11 h-11 rounded-xl bg-white/[0.06] border border-white/[0.12] text-white flex items-center justify-center hover:bg-white/[0.12] cursor-pointer"
                     >
                       <Minus className="w-4 h-4" />
@@ -1111,8 +1111,12 @@ export const BookingEngine: React.FC<BookingEngineProps> = ({
                         max={maxFleetSeats}
                         value={passengers}
                         onChange={(e) => {
-                          const v = Math.max(1, Math.min(maxFleetSeats, Number(e.target.value) || 1));
-                          setPassengers(v);
+                          const val = e.target.value;
+                          if (val === '') {
+                            setPassengers('');
+                          } else {
+                            setPassengers(Math.max(1, Math.min(maxFleetSeats, Number(val) || 1)));
+                          }
                         }}
                         className="w-full pl-10 pr-3 py-2.5 text-center font-mono font-semibold text-base text-white bg-white/[0.06] border border-white/[0.12] rounded-xl focus:outline-none focus:ring-2 focus:ring-[#FF6B1A]/35 focus:border-[#FF6B1A]"
                       />
@@ -1120,7 +1124,7 @@ export const BookingEngine: React.FC<BookingEngineProps> = ({
                     <button
                       type="button"
                       aria-label="Increase passengers"
-                      onClick={() => setPassengers((p) => Math.min(maxFleetSeats, p + 1))}
+                      onClick={() => setPassengers((p) => Math.min(maxFleetSeats, (typeof p === 'number' ? p : 0) + 1))}
                       className="w-11 h-11 rounded-xl bg-white/[0.06] border border-white/[0.12] text-white flex items-center justify-center hover:bg-white/[0.12] cursor-pointer"
                     >
                       <Plus className="w-4 h-4" />
@@ -1139,7 +1143,7 @@ export const BookingEngine: React.FC<BookingEngineProps> = ({
                     <button
                       type="button"
                       aria-label="Decrease luggage"
-                      onClick={() => setLuggageCount((l) => Math.max(0, l - 1))}
+                      onClick={() => setLuggageCount((l) => Math.max(0, (typeof l === 'number' ? l : 1) - 1))}
                       className="w-11 h-11 rounded-xl bg-white/[0.06] border border-white/[0.12] text-white flex items-center justify-center hover:bg-white/[0.12] cursor-pointer"
                     >
                       <Minus className="w-4 h-4" />
@@ -1153,8 +1157,12 @@ export const BookingEngine: React.FC<BookingEngineProps> = ({
                         max={300}
                         value={luggageCount}
                         onChange={(e) => {
-                          const v = Math.max(0, Math.min(300, Number(e.target.value) || 0));
-                          setLuggageCount(v);
+                          const val = e.target.value;
+                          if (val === '') {
+                            setLuggageCount('');
+                          } else {
+                            setLuggageCount(Math.max(0, Math.min(300, Number(val) || 0)));
+                          }
                         }}
                         className="w-full pl-10 pr-3 py-2.5 text-center font-mono font-semibold text-base text-white bg-white/[0.06] border border-white/[0.12] rounded-xl focus:outline-none focus:ring-2 focus:ring-[#FF6B1A]/35 focus:border-[#FF6B1A]"
                       />
@@ -1162,7 +1170,7 @@ export const BookingEngine: React.FC<BookingEngineProps> = ({
                     <button
                       type="button"
                       aria-label="Increase luggage"
-                      onClick={() => setLuggageCount((l) => Math.min(300, l + 1))}
+                      onClick={() => setLuggageCount((l) => Math.min(300, (typeof l === 'number' ? l : 0) + 1))}
                       className="w-11 h-11 rounded-xl bg-white/[0.06] border border-white/[0.12] text-white flex items-center justify-center hover:bg-white/[0.12] cursor-pointer"
                     >
                       <Plus className="w-4 h-4" />
@@ -1222,7 +1230,7 @@ export const BookingEngine: React.FC<BookingEngineProps> = ({
                           return copy;
                         });
                         scrollToTopDirect();
-                        if (passengers >= 1) {
+                        if (typeof passengers === 'number' && passengers >= 1) {
                           setStep(4);
                         }
                       }}

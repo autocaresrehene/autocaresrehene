@@ -210,14 +210,15 @@ export function hasDateRangeOverlap(
  */
 export function filterAvailableVehicles(
   vehicles: Vehicle[],
-  passengers: number,
+  passengers: number | '',
   startDate?: string,
   endDate?: string | null,
   blocks: AvailabilityBlock[] = []
 ): Vehicle[] {
   const effectiveEnd = endDate || startDate;
+  const pax = typeof passengers === 'number' && passengers > 0 ? passengers : 1;
   return vehicles
-    .filter((v) => v.enabled && v.seats >= passengers)
+    .filter((v) => v.enabled && v.seats >= pax)
     .filter((v) => {
       if (!startDate || !effectiveEnd) return true;
       const conflicting = blocks.some(
