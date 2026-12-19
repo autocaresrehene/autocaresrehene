@@ -364,11 +364,24 @@ async function resolveQuotationSnapshotAndStatus(ref: string): Promise<{ snapsho
       .from(customers)
       .where(eq(customers.id, booking.customerId))
       .limit(1);
-    const [vehicle] = await db
+    let [vehicle] = await db
       .select()
       .from(vehicles)
       .where(eq(vehicles.id, booking.vehicleId))
       .limit(1);
+
+    if (!vehicle || Number(vehicle.seats) < Number(booking.passengers)) {
+      const allEnabled = await db
+        .select()
+        .from(vehicles)
+        .where(eq(vehicles.enabled, true));
+      const fitting = allEnabled
+        .filter((v: any) => Number(v.seats) >= Number(booking.passengers))
+        .sort((a: any, b: any) => Number(a.seats) - Number(b.seats));
+      if (fitting.length > 0) {
+        vehicle = fitting[0];
+      }
+    }
     const [pricingRow] = await db.select().from(pricingSettings).limit(1);
 
     const pricing = pricingRow
