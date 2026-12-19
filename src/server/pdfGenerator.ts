@@ -40,6 +40,10 @@ const PDF_LABELS: Record<
     kmUnit: string;
     hoursUnit: string;
     fixedUnit: string;
+    cancellationTitle: string;
+    cancellationBullets: string[];
+    privacyTitle: string;
+    privacyParagraphs: string[];
   }
 > = {
   en: {
@@ -69,19 +73,32 @@ const PDF_LABELS: Record<
     downtimeCharge: 'Bus Downtime / Vehicle Idle Charge',
     valenciaHalfDay: 'Valencia City Tour — Half-Day Package',
     valenciaFullDay: 'Valencia City Tour — Full-Day Package',
-    totalAmount: 'TOTAL QUOTATION AMOUNT (EUR)',
+    totalAmount: 'TOTAL QUOTATION AMOUNT (VAT Included / IVA Incluido)',
     tripTypeNames: {
       one_way: 'One-Way Private Coach Transfer',
       return: 'Return Private Coach Charter',
       valencia_tour: 'Valencia City Tour',
     },
     footerNote:
-      'All prices are expressed in Euros (EUR) and include private coach hire with a professional licensed driver. Confirmation is subject to fleet availability at booking confirmation.',
+      'All prices are expressed in Euros (EUR) and include private coach hire with a professional licensed driver (IVA incluido / VAT included). Confirmation is subject to fleet availability at booking confirmation.',
     contactLine: 'AUTOCARES REHENE  |  WhatsApp: +34 639 25 50 89  |  Tel: +34 649 92 42 94  |  info@autocaresrehene.com',
     idleDaysSuffix: 'idle day(s)',
     kmUnit: 'km',
     hoursUnit: 'hours',
     fixedUnit: 'Fixed package',
+    cancellationTitle: 'CANCELLATION CONDITIONS',
+    cancellationBullets: [
+      '• Cancellation free of charge if notified in writing 72 hours or more in advance of the scheduled departure date and time.',
+      '• With less than 72 hours notice, or in case of client no-show, 100% of the service amount will be invoiced.',
+      '• Changes to date, time, or itinerary are subject to availability and may result in a revised quotation.',
+      '• If Autocares Rehene is unable to provide the service due to force majeure, an alternative service or a full refund of amounts paid will be offered.',
+    ],
+    privacyTitle: 'DATA PROTECTION (GDPR)',
+    privacyParagraphs: [
+      'In accordance with Regulation (EU) 2016/679 (GDPR) and Organic Law 3/2018 (LOPDGDD), the client is informed that personal data will be processed by AUTOCARES REHENE (info@autocaresrehene.com) as data controller for managing this quotation, booking, transport service, and billing.',
+      'The legal basis is pre-contractual measures and contract execution (Art. 6.1.b GDPR) and legal obligations. Data is retained for the commercial relationship and statutory periods, and is not disclosed to third parties except for service execution or legal requirements.',
+      'Clients may exercise rights of access, rectification, erasure, restriction, and portability by writing to info@autocaresrehene.com, or file a complaint with the Data Protection Authority.',
+    ],
   },
   fr: {
     proposalTitle: 'DEVIS COMMERCIAL',
@@ -110,19 +127,32 @@ const PDF_LABELS: Record<
     downtimeCharge: 'Frais d’Immobilisation du Véhicule',
     valenciaHalfDay: 'Visite de Valence — Forfait Demi-Journée',
     valenciaFullDay: 'Visite de Valence — Forfait Journée Complète',
-    totalAmount: 'MONTANT TOTAL DU DEVIS (EUR)',
+    totalAmount: 'MONTANT TOTAL DU DEVIS (TVA INCLUSE / IVA INCLUIDO)',
     tripTypeNames: {
       one_way: 'Transfert Privé Aller Simple',
       return: 'Location d’Autocar Aller-Retour',
       valencia_tour: 'Visite de Valence',
     },
     footerNote:
-      'Tous les tarifs sont exprimés en Euros (EUR) et incluent l’autocar privé avec chauffeur professionnel. Confirmation sous réserve de disponibilité lors de la validation.',
+      'Tous les tarifs sont exprimés en Euros (EUR) et incluent l’autocar privé avec chauffeur professionnel (TVA incluse / IVA incluido). Confirmation sous réserve de disponibilité lors de la validation.',
     contactLine: 'AUTOCARES REHENE  |  WhatsApp : +34 639 25 50 89  |  Tél : +34 649 92 42 94  |  info@autocaresrehene.com',
     idleDaysSuffix: 'jour(s) d’immobilisation',
     kmUnit: 'km',
     hoursUnit: 'heures',
     fixedUnit: 'Forfait fixe',
+    cancellationTitle: 'CONDITIONS D’ANNULATION',
+    cancellationBullets: [
+      '• Annulation sans frais si notifiée par écrit 72 heures ou plus avant la date et l’heure de départ.',
+      '• Avec moins de 72 heures de préavis, ou en cas de non-présentation, 100 % du montant sera facturé.',
+      '• Les modifications de date, d’horaire ou d’itinéraire sont sujettes à disponibilité et nouveau devis.',
+      '• Si Autocares Rehene ne peut exécuter le service par force majeure, un service alternatif ou un remboursement intégral sera offert.',
+    ],
+    privacyTitle: 'PROTECTION DES DONNÉES (RGPD)',
+    privacyParagraphs: [
+      'Conformément au RGPD, vos données personnelles sont traitées par AUTOCARES REHENE (info@autocaresrehene.com) pour la gestion de ce devis, de la réservation et de la facturation du transport.',
+      'La base légale est l’exécution du contrat et les obligations légales. Les données sont conservées pendant la durée de la relation commerciale.',
+      'Le client peut exercer ses droits d’accès, rectification, suppression en écrivant à info@autocaresrehene.com.',
+    ],
   },
   es: {
     proposalTitle: 'PRESUPUESTO COMERCIAL',
@@ -151,19 +181,32 @@ const PDF_LABELS: Record<
     downtimeCharge: 'Cargo por Inactividad / Estancia del Bus',
     valenciaHalfDay: 'Tour por Valencia — Paquete Medio Día',
     valenciaFullDay: 'Tour por Valencia — Paquete Día Completo',
-    totalAmount: 'IMPORTE TOTAL DEL PRESUPUESTO (EUR)',
+    totalAmount: 'IMPORTE TOTAL DEL PRESUPUESTO (IVA INCLUIDO)',
     tripTypeNames: {
       one_way: 'Traslado Privado Solo Ida',
       return: 'Servicio Privado Ida y Vuelta',
       valencia_tour: 'Tour por Valencia',
     },
     footerNote:
-      'Todos los importes están expresados en Euros (EUR) e incluyen autocar privado con conductor profesional. Confirmación sujeta a disponibilidad de flota.',
+      'Todos los importes están expresados en Euros (EUR) e incluyen autocar privado con conductor profesional (IVA incluido). Confirmación sujeta a disponibilidad de flota.',
     contactLine: 'AUTOCARES REHENE  |  WhatsApp: +34 639 25 50 89  |  Tel: +34 649 92 42 94  |  info@autocaresrehene.com',
     idleDaysSuffix: 'día(s) de estancia',
     kmUnit: 'km',
     hoursUnit: 'horas',
     fixedUnit: 'Tarifa fija',
+    cancellationTitle: 'CONDICIONES DE CANCELACIÓN',
+    cancellationBullets: [
+      '• Cancelación sin coste si se comunica por escrito con 72 horas o más de antelación a la fecha y hora de salida.',
+      '• Con menos de 72 horas de antelación, o en caso de no presentación del cliente, se facturará el 100 % del importe del servicio.',
+      '• Los cambios de fecha, horario o itinerario quedan sujetos a disponibilidad y pueden dar lugar a un nuevo presupuesto.',
+      '• Si Autocares Rehene no pudiera prestar el servicio por causa de fuerza mayor, ofrecerá un servicio alternativo o el reembolso íntegro de las cantidades abonadas.',
+    ],
+    privacyTitle: 'PROTECCIÓN DE DATOS',
+    privacyParagraphs: [
+      'De conformidad con el Reglamento (UE) 2016/679 (RGPD) y la Ley Orgánica 3/2018 (LOPDGDD), se informa al cliente de que sus datos personales serán tratados por AUTOCARES REHENE (info@autocaresrehene.com) como responsable del tratamiento, con la finalidad de gestionar el presente presupuesto, la reserva, la prestación del servicio de transporte y su facturación.',
+      'La base legal es la aplicación de medidas precontractuales y la ejecución del contrato (art. 6.1.b RGPD), así como el cumplimiento de obligaciones legales. Los datos se conservarán mientras dure la relación comercial y durante los plazos legalmente exigidos, y no se cederán a terceros salvo obligación legal o cuando sea necesario para prestar el servicio.',
+      'El cliente puede ejercer sus derechos de acceso, rectificación, supresión, oposición, limitación y portabilidad escribiendo a info@autocaresrehene.com, así como presentar una reclamación ante la Agencia Española de Protección de Datos (www.aepd.es).',
+    ],
   },
 };
 
@@ -488,7 +531,7 @@ export async function generateQuotationPdfBuffer(
         align: 'right',
       });
 
-    // Footer & Terms
+    // Footer on Page 1
     const footerY = doc.page.height - 96;
     doc
       .moveTo(44, footerY - 10)
@@ -506,6 +549,66 @@ export async function generateQuotationPdfBuffer(
       .fontSize(8)
       .fillColor(black)
       .text(L.contactLine, 44, footerY + 36, { width: contentWidth, align: 'center' });
+
+    // Page 2: Cancellation Conditions & Data Protection (RGPD)
+    doc.addPage();
+    doc.rect(0, 0, pageWidth, 6).fill(orange);
+
+    // Header on Page 2
+    if (fs.existsSync(logoPath)) {
+      doc.image(logoPath, 44, 28, { width: 160 });
+    } else {
+      doc.font(fontBold).fontSize(17).fillColor(black).text('AUTOCARES REHENE', 44, 32);
+    }
+    doc
+      .font(fontSemiBold)
+      .fontSize(10)
+      .fillColor(orange)
+      .text(`${L.reference}: ${snapshot.reference}`, 44, 36, {
+        width: contentWidth,
+        align: 'right',
+      });
+
+    doc.moveTo(44, 62).lineTo(pageWidth - 44, 62).lineWidth(1).strokeColor(border).stroke();
+
+    let p2Y = 82;
+    doc.font(fontBold).fontSize(11).fillColor(orange).text(L.cancellationTitle, 44, p2Y);
+    p2Y += 18;
+
+    doc.font(fontRegular).fontSize(8).fillColor(charcoal);
+    for (const bullet of L.cancellationBullets) {
+      doc.text(bullet, 44, p2Y, { width: contentWidth, lineGap: 2.5 });
+      p2Y += doc.heightOfString(bullet, { width: contentWidth, lineGap: 2.5 }) + 6;
+    }
+
+    p2Y += 12;
+    doc.font(fontBold).fontSize(11).fillColor(orange).text(L.privacyTitle, 44, p2Y);
+    p2Y += 18;
+
+    doc.font(fontRegular).fontSize(7.8).fillColor(charcoal);
+    for (const para of L.privacyParagraphs) {
+      doc.text(para, 44, p2Y, { width: contentWidth, lineGap: 2.5 });
+      p2Y += doc.heightOfString(para, { width: contentWidth, lineGap: 2.5 }) + 7;
+    }
+
+    // Page 2 Footer
+    const p2FooterY = doc.page.height - 76;
+    doc
+      .moveTo(44, p2FooterY - 8)
+      .lineTo(pageWidth - 44, p2FooterY - 8)
+      .lineWidth(0.75)
+      .strokeColor(border)
+      .stroke();
+    doc
+      .font(fontRegular)
+      .fontSize(7.5)
+      .fillColor(charcoal)
+      .text(L.footerNote, 44, p2FooterY, { width: contentWidth, align: 'left' });
+    doc
+      .font(fontSemiBold)
+      .fontSize(8)
+      .fillColor(black)
+      .text(L.contactLine, 44, p2FooterY + 30, { width: contentWidth, align: 'center' });
 
     doc.end();
   });
