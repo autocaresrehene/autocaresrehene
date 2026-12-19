@@ -292,6 +292,74 @@ function buildSnapshotFromEntities(
   };
 }
 
+async function resolveQuotationSnapshotAndStatus(ref: string): Promise<{ snapshot: QuotationSnapshot; status: string } | null> {
+  try {
+    const [quotationRow] = await db
+      .select()
+      .from(quotations)
+      .where(eq(quotations.reference, ref))
+      .limit(1);
+
+    let snapshot: QuotationSnapshot | null = null;
+    let bookingStatus = 'new';
+
+    if (quotationRow && quotationRow.snapshot) {
+      try {
+        snapshot = typeof quotationRow.snapshot === 'string'
+          ? JSON.parse(quotationRow.snapshot)
+          : quotationRow.snapshot;
+      } catch {}
+    }
+
+    const [booking] = await db
+      .select()
+      .from(bookings)
+      .where(eq(bookings.reference, ref))
+      .limit(1);
+
+    if (booking) {
+      bookingStatus = booking.status;
+    }
+
+    if (!snapshot && booking) {
+      const [customer] = await db
+        .select()
+        .from(customers)
+        .where(eq(customers.id, booking.customerId))
+        .limit(1);
+      const [vehicle] = await db
+        .select()
+        .from(vehicles)
+        .where(eq(vehicles.id, booking.vehicleId))
+        .limit(1);
+      const [pricingRow] = await db.select().from(pricingSettings).limit(1);
+
+      snapshot = buildSnapshotFromEntities(
+        booking,
+        customer,
+        vehicle,
+        pricingRow ? mapPricing(pricingRow) : {
+          id: 1,
+          oneWayRatePerKm: 3.0,
+          returnRatePerKm: 1.5,
+          defaultDowntimeFee: 400.0,
+          downtimePricingMode: 'fixed',
+          valenciaHalfDayDurationHours: 5,
+          valenciaHalfDayPrice: 500.0,
+          valenciaFullDayDurationHours: 10,
+          valenciaFullDayPrice: 1000.0,
+        }
+      );
+    }
+
+    if (!snapshot) return null;
+    return { snapshot, status: bookingStatus };
+  } catch (err) {
+    console.error('resolveQuotationSnapshotAndStatus error:', err);
+    return null;
+  }
+}
+
 async function resolveOwnerNotificationEmail(): Promise<string | null> {
   const envEmail = process.env['OWNER_NOTIFICATION_EMAIL']?.trim().toLowerCase();
   if (envEmail && z.string().email().safeParse(envEmail).success) {
@@ -785,39 +853,14 @@ async function startServer() {
   app.get('/api/quotations/:reference', async (req, res) => {
     try {
       const ref = req.params.reference.trim();
-      const [booking] = await db
-        .select()
-        .from(bookings)
-        .where(eq(bookings.reference, ref))
-        .limit(1);
-
-      if (!booking) {
+      const resolved = await resolveQuotationSnapshotAndStatus(ref);
+      if (!resolved) {
         res.status(404).json({ error: 'Quotation not found.' });
         return;
       }
-
-      const [customer] = await db
-        .select()
-        .from(customers)
-        .where(eq(customers.id, booking.customerId))
-        .limit(1);
-      const [vehicle] = await db
-        .select()
-        .from(vehicles)
-        .where(eq(vehicles.id, booking.vehicleId))
-        .limit(1);
-      const [pricingRow] = await db.select().from(pricingSettings).limit(1);
-
-      const snapshot = buildSnapshotFromEntities(
-        booking,
-        customer,
-        vehicle,
-        mapPricing(pricingRow)
-      );
-
       res.json({
-        quotation: snapshot,
-        status: booking.status,
+        quotation: resolved.snapshot,
+        status: resolved.status,
       });
     } catch (err) {
       console.error('GET /api/quotations/:reference failed:', err);
@@ -828,35 +871,12 @@ async function startServer() {
   app.get('/api/quotations/:reference/pdf', async (req, res) => {
     try {
       const ref = req.params.reference.trim();
-      const [booking] = await db
-        .select()
-        .from(bookings)
-        .where(eq(bookings.reference, ref))
-        .limit(1);
-
-      if (!booking) {
+      const resolved = await resolveQuotationSnapshotAndStatus(ref);
+      if (!resolved) {
         res.status(404).json({ error: 'Quotation not found.' });
         return;
       }
-
-      const [customer] = await db
-        .select()
-        .from(customers)
-        .where(eq(customers.id, booking.customerId))
-        .limit(1);
-      const [vehicle] = await db
-        .select()
-        .from(vehicles)
-        .where(eq(vehicles.id, booking.vehicleId))
-        .limit(1);
-      const [pricingRow] = await db.select().from(pricingSettings).limit(1);
-
-      const snapshot = buildSnapshotFromEntities(
-        booking,
-        customer,
-        vehicle,
-        mapPricing(pricingRow)
-      );
+      const snapshot = resolved.snapshot;
       const langParam = req.query['lang'];
       if (langParam === 'en' || langParam === 'fr' || langParam === 'es') {
         snapshot.language = langParam;
@@ -882,35 +902,12 @@ async function startServer() {
   app.post('/api/quotations/:reference/email', emailRateLimit, async (req, res) => {
     try {
       const ref = req.params.reference.trim();
-      const [booking] = await db
-        .select()
-        .from(bookings)
-        .where(eq(bookings.reference, ref))
-        .limit(1);
-
-      if (!booking) {
+      const resolved = await resolveQuotationSnapshotAndStatus(ref);
+      if (!resolved) {
         res.status(404).json({ error: 'Quotation not found.' });
         return;
       }
-
-      const [customer] = await db
-        .select()
-        .from(customers)
-        .where(eq(customers.id, booking.customerId))
-        .limit(1);
-      const [vehicle] = await db
-        .select()
-        .from(vehicles)
-        .where(eq(vehicles.id, booking.vehicleId))
-        .limit(1);
-      const [pricingRow] = await db.select().from(pricingSettings).limit(1);
-
-      const snapshot = buildSnapshotFromEntities(
-        booking,
-        customer,
-        vehicle,
-        mapPricing(pricingRow)
-      );
+      const snapshot = resolved.snapshot;
 
       const langOverride = req.body?.language;
       if (langOverride === 'en' || langOverride === 'fr' || langOverride === 'es') {
@@ -920,7 +917,7 @@ async function startServer() {
       const recipient =
         typeof req.body?.email === 'string' && z.string().email().safeParse(req.body.email).success
           ? req.body.email.trim().toLowerCase()
-          : customer.email;
+          : snapshot.customer.email;
 
       const ownerCopyEmail = await resolveOwnerNotificationEmail();
       const pdfBuffer = await generateQuotationPdfBuffer(snapshot);
@@ -933,20 +930,28 @@ async function startServer() {
           ? `${recipient} (CC: ${ownerCopyEmail})`
           : recipient;
 
-      await db.insert(emailLogs).values({
-        bookingId: booking.id,
-        quotationReference: booking.reference,
-        recipientEmail: loggedRecipients,
-        subject: `AUTOCARES REHENE Quotation ${booking.reference}`,
-        status: result.status,
-        errorMessage: result.errorMessage ?? null,
-      });
+      const [booking] = await db
+        .select()
+        .from(bookings)
+        .where(eq(bookings.reference, ref))
+        .limit(1);
 
-      if (result.status === 'sent' && booking.status === 'new') {
-        await db
-          .update(bookings)
-          .set({ status: 'quotation_sent', updatedAt: new Date() })
-          .where(eq(bookings.id, booking.id));
+      if (booking) {
+        await db.insert(emailLogs).values({
+          bookingId: booking.id,
+          quotationReference: booking.reference,
+          recipientEmail: loggedRecipients,
+          subject: `AUTOCARES REHENE Quotation ${booking.reference}`,
+          status: result.status,
+          errorMessage: result.errorMessage ?? null,
+        });
+
+        if (result.status === 'sent' && booking.status === 'new') {
+          await db
+            .update(bookings)
+            .set({ status: 'quotation_sent', updatedAt: new Date() })
+            .where(eq(bookings.id, booking.id));
+        }
       }
 
       res.json({
