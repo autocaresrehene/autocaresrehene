@@ -138,7 +138,7 @@ test('Fleet filtering hides vehicles below passenger count, disabled vehicles, a
   const fleet: Vehicle[] = [
     {
       id: 1,
-      name: 'BUS VIP 40 Places',
+      name: 'VIP Executive 40',
       category: 'VIP Bus',
       seats: 40,
       luggageCapacity: null,

@@ -24,7 +24,7 @@ export function verifyPassword(password: string, stored: string): boolean {
  */
 const INITIAL_FLEET = [
   {
-    name: 'BUS VIP 40 Places',
+    name: 'VIP Executive 40',
     category: 'VIP Bus',
     seats: 40,
     luggageCapacity: null,
@@ -39,7 +39,7 @@ const INITIAL_FLEET = [
     sortOrder: 1,
   },
   {
-    name: 'BUS VIP 49 Places',
+    name: 'VIP Executive 49',
     category: 'VIP Bus',
     seats: 49,
     luggageCapacity: null,
