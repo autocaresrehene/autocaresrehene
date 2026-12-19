@@ -143,11 +143,14 @@ export const BookingEngine: React.FC<BookingEngineProps> = ({
 
   useEffect(() => {
     if (typeof passengers === 'number' && passengers > 0) {
-      if (selectedVehicle && selectedVehicle.seats < passengers) {
-        setSelectedVehicleId(null);
+      if (!selectedVehicle || selectedVehicle.seats < passengers) {
+        const best = compatibleVehicles.find((v) => v.seats >= passengers) || vehicles.find((v) => v.enabled && v.seats >= passengers);
+        if (best) {
+          setSelectedVehicleId(best.id);
+        }
       }
     }
-  }, [passengers, selectedVehicle]);
+  }, [passengers, selectedVehicle, compatibleVehicles, vehicles]);
 
   const idleDays = useMemo(
     () => (tripType === 'return' ? calculateIdleDays(outboundDate, returnDate) : 0),
