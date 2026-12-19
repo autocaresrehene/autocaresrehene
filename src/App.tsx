@@ -14,15 +14,8 @@ import type {
 } from './types/booking';
 import { buildSeoMetadata, buildStructuredDataGraph } from './utils/seo';
 
-// Code-split heavy secondary views so homepage visitors never download Owner Portal or PDF.js upfront
-const OwnerDashboard = React.lazy(() =>
-  import('./components/owner/OwnerDashboard').then((m) => ({ default: m.OwnerDashboard }))
-);
-const QuotationResultsView = React.lazy(() =>
-  import('./components/quotation/QuotationResultsView').then((m) => ({
-    default: m.QuotationResultsView,
-  }))
-);
+import { OwnerDashboard } from './components/owner/OwnerDashboard';
+import { QuotationResultsView } from './components/quotation/QuotationResultsView';
 
 type AppRoute =
   | { view: 'booking' }

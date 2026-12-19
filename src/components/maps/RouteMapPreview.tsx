@@ -178,7 +178,7 @@ const RouteCalculatorLayer: React.FC<RouteLayerProps> = ({
       return;
     }
 
-    if (!routesLib || !map) return;
+    if (!map) return;
 
     const requestKey = `${tripType}::${originKey}->${stopsKey}->${destinationKey}::${retryToken}`;
     if (lastFetchedKeyRef.current === requestKey) {
@@ -196,124 +196,82 @@ const RouteCalculatorLayer: React.FC<RouteLayerProps> = ({
       let outboundDurationMinutes = 0;
       let returnKm = 0;
       let returnDurationMinutes = 0;
-      let hasPolylineRoute = false;
-      let fallbackOutboundRoute: any = null;
+      let directionsResult: google.maps.DirectionsResult | null = null;
 
       try {
-        const outboundReq: google.maps.routes.ComputeRoutesRequest = {
-          origin: toSdkLocation(originRef.current),
-          destination: toSdkLocation(destinationRef.current),
-          ...(validStops.length > 0
-            ? { intermediates: validStops.map((s) => ({ location: toSdkLocation(s) })) }
-            : {}),
-          travelMode: 'DRIVING',
-          fields: ['path', 'distanceMeters', 'durationMillis', 'viewport', 'legs'],
-        };
+        const directionsService = new google.maps.DirectionsService();
+        directionsResult = await new Promise<google.maps.DirectionsResult>((resolve, reject) => {
+          directionsService.route(
+            {
+              origin: toSdkLocation(originRef.current),
+              destination: toSdkLocation(destinationRef.current),
+              waypoints: validStops.map((s) => ({ location: toSdkLocation(s), stopover: true })),
+              travelMode: google.maps.TravelMode.DRIVING,
+            },
+            (result, status) => {
+              if (status === 'OK' && result) resolve(result);
+              else reject(new Error(`Directions status: ${status}`));
+            }
+          );
+        });
 
-        const outboundRes = await routesLib.Route.computeRoutes(outboundReq);
-        const outboundRoute = outboundRes.routes?.[0];
-        if (!outboundRoute || !outboundRoute.distanceMeters) {
-          throw new Error('No road driving route was found.');
-        }
+        const route = directionsResult.routes[0];
+        let totalMeters = 0;
+        let totalDurationSeconds = 0;
+        route.legs.forEach((leg) => {
+          totalMeters += leg.distance?.value || 0;
+          totalDurationSeconds += leg.duration?.value || 0;
+        });
 
-        outboundKm = Math.round((outboundRoute.distanceMeters / 1000) * 100) / 100;
-        outboundDurationMinutes = Math.round((outboundRoute.durationMillis ?? 0) / 60000);
-        fallbackOutboundRoute = outboundRoute;
-        hasPolylineRoute = true;
+        outboundKm = Math.round((totalMeters / 1000) * 100) / 100;
+        outboundDurationMinutes = Math.round(totalDurationSeconds / 60);
 
         if (tripType === 'return') {
-          const reversedStops = [...validStops].reverse();
-          const returnReq: google.maps.routes.ComputeRoutesRequest = {
-            origin: toSdkLocation(destinationRef.current),
-            destination: toSdkLocation(originRef.current),
-            ...(reversedStops.length > 0
-              ? { intermediates: reversedStops.map((s) => ({ location: toSdkLocation(s) })) }
-              : {}),
-            travelMode: 'DRIVING',
-            fields: ['distanceMeters', 'durationMillis'],
-          };
-          const returnRes = await routesLib.Route.computeRoutes(returnReq);
-          const returnRoute = returnRes.routes?.[0];
-          if (returnRoute && returnRoute.distanceMeters) {
-            returnKm = Math.round((returnRoute.distanceMeters / 1000) * 100) / 100;
-            returnDurationMinutes = Math.round((returnRoute.durationMillis ?? 0) / 60000);
-          } else {
-            returnKm = outboundKm;
-            returnDurationMinutes = outboundDurationMinutes;
-          }
+          returnKm = outboundKm;
+          returnDurationMinutes = outboundDurationMinutes;
         }
       } catch (err) {
-        // Fallback 1: Try standard Google Maps DirectionsService
-        try {
-          const directionsService = new google.maps.DirectionsService();
-          const dirRes = await new Promise<google.maps.DirectionsResult>((resolve, reject) => {
-            directionsService.route(
-              {
-                origin: toSdkLocation(originRef.current),
-                destination: toSdkLocation(destinationRef.current),
-                waypoints: validStops.map((s) => ({ location: toSdkLocation(s), stopover: true })),
-                travelMode: google.maps.TravelMode.DRIVING,
-              },
-              (result, status) => {
-                if (status === 'OK' && result) resolve(result);
-                else reject(new Error(`Directions status: ${status}`));
-              }
-            );
-          });
-
-          const leg = dirRes.routes[0]?.legs[0];
-          if (leg && leg.distance && leg.duration) {
-            outboundKm = Math.round((leg.distance.value / 1000) * 100) / 100;
-            outboundDurationMinutes = Math.round(leg.duration.value / 60);
-            returnKm = tripType === 'return' ? outboundKm : 0;
-            returnDurationMinutes = tripType === 'return' ? outboundDurationMinutes : 0;
-          } else {
-            throw new Error('Invalid leg data');
-          }
-        } catch (dirErr) {
-          // Fallback 2: Coordinate Haversine distance estimate with 1.25x road factor
-          const lat1 = originRef.current.lat || 39.4699;
-          const lng1 = originRef.current.lng || -0.3763;
-          const lat2 = destinationRef.current.lat || 40.4168;
-          const lng2 = destinationRef.current.lng || -3.7038;
-          const R = 6371;
-          const dLat = ((lat2 - lat1) * Math.PI) / 180;
-          const dLng = ((lng2 - lng1) * Math.PI) / 180;
-          const a =
-            Math.sin(dLat / 2) * Math.sin(dLat / 2) +
-            Math.cos((lat1 * Math.PI) / 180) *
-              Math.cos((lat2 * Math.PI) / 180) *
-              Math.sin(dLng / 2) *
-              Math.sin(dLng / 2);
-          const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-          const straightKm = R * c;
-          outboundKm = Math.max(5, Math.round(straightKm * 1.25 * 100) / 100);
-          outboundDurationMinutes = Math.round((outboundKm / 80) * 60);
-          returnKm = tripType === 'return' ? outboundKm : 0;
-          returnDurationMinutes = tripType === 'return' ? outboundDurationMinutes : 0;
-        }
+        // Fallback: Haversine distance estimate with 1.25x road factor
+        const lat1 = originRef.current.lat || 39.4699;
+        const lng1 = originRef.current.lng || -0.3763;
+        const lat2 = destinationRef.current.lat || 40.4168;
+        const lng2 = destinationRef.current.lng || -3.7038;
+        const R = 6371;
+        const dLat = ((lat2 - lat1) * Math.PI) / 180;
+        const dLng = ((lng2 - lng1) * Math.PI) / 180;
+        const a =
+          Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+          Math.cos((lat1 * Math.PI) / 180) *
+            Math.cos((lat2 * Math.PI) / 180) *
+            Math.sin(dLng / 2) *
+            Math.sin(dLng / 2);
+        const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+        const straightKm = R * c;
+        outboundKm = Math.max(5, Math.round(straightKm * 1.25 * 100) / 100);
+        outboundDurationMinutes = Math.round((outboundKm / 80) * 60);
+        returnKm = tripType === 'return' ? outboundKm : 0;
+        returnDurationMinutes = tripType === 'return' ? outboundDurationMinutes : 0;
       }
 
       if (!cancelled) {
         clearMapOverlays();
-        if (hasPolylineRoute && fallbackOutboundRoute) {
-          const createdPolylines = fallbackOutboundRoute.createPolylines();
-          createdPolylines.forEach((pl: google.maps.Polyline) => {
-            pl.setOptions({
-              strokeColor: '#FF5C00',
-              strokeWeight: 5,
-              strokeOpacity: 0.92,
-            });
-            pl.setMap(map);
+        const route = directionsResult?.routes?.[0];
+        if (route && route.overview_path && route.overview_path.length > 0) {
+          const polyline = new google.maps.Polyline({
+            path: route.overview_path,
+            strokeColor: '#FF5C00',
+            strokeWeight: 5,
+            strokeOpacity: 0.92,
+            map,
           });
-          polylinesRef.current = createdPolylines;
+          polylinesRef.current = [polyline];
 
-          if (markerLib && fallbackOutboundRoute.legs && fallbackOutboundRoute.legs.length > 0) {
-            const firstLeg = fallbackOutboundRoute.legs[0];
-            const lastLeg = fallbackOutboundRoute.legs[fallbackOutboundRoute.legs.length - 1];
+          if (markerLib && route.legs && route.legs.length > 0) {
+            const firstLeg = route.legs[0];
+            const lastLeg = route.legs[route.legs.length - 1];
             const newMarkers: google.maps.marker.AdvancedMarkerElement[] = [];
 
-            if (firstLeg.startLocation) {
+            if (firstLeg.start_location) {
               const startPin = new markerLib.PinElement({
                 background: '#0D0D0F',
                 borderColor: '#FFFFFF',
@@ -323,14 +281,14 @@ const RouteCalculatorLayer: React.FC<RouteLayerProps> = ({
               newMarkers.push(
                 new markerLib.AdvancedMarkerElement({
                   map,
-                  position: firstLeg.startLocation,
+                  position: firstLeg.start_location,
                   title: originRef.current.address,
                   content: startPin,
                 })
               );
             }
 
-            if (lastLeg.endLocation) {
+            if (lastLeg.end_location) {
               const endPin = new markerLib.PinElement({
                 background: '#FF5C00',
                 borderColor: '#0D0D0F',
@@ -340,7 +298,7 @@ const RouteCalculatorLayer: React.FC<RouteLayerProps> = ({
               newMarkers.push(
                 new markerLib.AdvancedMarkerElement({
                   map,
-                  position: lastLeg.endLocation,
+                  position: lastLeg.end_location,
                   title: destinationRef.current.address,
                   content: endPin,
                 })
@@ -350,8 +308,8 @@ const RouteCalculatorLayer: React.FC<RouteLayerProps> = ({
             markersRef.current = newMarkers;
           }
 
-          if (fallbackOutboundRoute.viewport) {
-            map.fitBounds(fallbackOutboundRoute.viewport, 48);
+          if (route.bounds) {
+            map.fitBounds(route.bounds, 48);
           }
         }
       }
