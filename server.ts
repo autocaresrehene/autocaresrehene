@@ -662,14 +662,14 @@ async function startServer() {
         }
       }
 
-      let [vehicle] = await db
+      const [vehicle] = await db
         .select()
         .from(vehicles)
         .where(and(eq(vehicles.id, data.vehicleId), eq(vehicles.enabled, true)))
         .limit(1);
 
       if (!vehicle) {
-        res.status(404).json({ error: 'Selected coach is not available.' });
+        res.status(404).json({ error: 'Selected coach is not available or disabled.' });
         return;
       }
       if (Number(vehicle.seats) < Number(data.passengers)) {
