@@ -11,7 +11,7 @@ import {
   MessageCircle,
   X,
 } from 'lucide-react';
-import type { TranslationBundle } from '../../i18n/translations';
+import { SUPPORTED_LANGUAGES, type TranslationBundle } from '../../i18n/translations';
 import type { Language, QuotationSnapshot } from '../../types/booking';
 import { buildWhatsAppUrl, formatEur } from '../../utils/pricing';
 
@@ -42,6 +42,13 @@ export const QuotationResultsView: React.FC<QuotationResultsViewProps> = ({
   const [pdfModalOpen, setPdfModalOpen] = useState(false);
   const [previewMode, setPreviewMode] = useState<'pdf' | 'document'>('pdf');
   const [downloadingPdf, setDownloadingPdf] = useState(false);
+  const [pdfLang, setPdfLang] = useState<Language>(language);
+
+  useEffect(() => {
+    if (quotation?.language) {
+      setPdfLang(quotation.language);
+    }
+  }, [quotation?.language]);
 
   useEffect(() => {
     let active = true;
@@ -70,8 +77,8 @@ export const QuotationResultsView: React.FC<QuotationResultsViewProps> = ({
     };
   }, [reference, t.quotation.notFound]);
 
-  const pdfInlineUrl = `/api/quotations/${encodeURIComponent(reference)}/pdf?lang=${language}`;
-  const pdfDownloadUrl = `/api/quotations/${encodeURIComponent(reference)}/pdf?download=1&lang=${language}`;
+  const pdfInlineUrl = `/api/quotations/${encodeURIComponent(reference)}/pdf?lang=${pdfLang}`;
+  const pdfDownloadUrl = `/api/quotations/${encodeURIComponent(reference)}/pdf?download=1&lang=${pdfLang}`;
 
   const handleDownloadPdf = async () => {
     if (!quotation || downloadingPdf) return;
@@ -413,6 +420,22 @@ export const QuotationResultsView: React.FC<QuotationResultsViewProps> = ({
                   Summary
                 </button>
               </div>
+               <div className="inline-flex items-center gap-1 bg-white/[0.08] p-0.5 rounded-lg text-xs">
+                {SUPPORTED_LANGUAGES.map((langItem) => (
+                  <button
+                    key={langItem.code}
+                    type="button"
+                    onClick={() => setPdfLang(langItem.code)}
+                    className={`px-2 py-1 rounded font-semibold transition-colors cursor-pointer ${
+                      pdfLang === langItem.code
+                        ? 'bg-[#FF5C00] text-white shadow-xs'
+                        : 'text-neutral-300 hover:text-white'
+                    }`}
+                  >
+                    {langItem.label}
+                  </button>
+                ))}
+              </div>
               <button
                 type="button"
                 onClick={() => setPdfModalOpen(true)}
@@ -610,7 +633,7 @@ export const QuotationResultsView: React.FC<QuotationResultsViewProps> = ({
                   <div className="pt-3 border-t border-neutral-100 flex flex-wrap items-center justify-between gap-2 text-[11px] text-neutral-500">
                     <span>AUTOCARES REHENE · Professional European Coach Charter</span>
                     <span className="font-mono">
-                      WhatsApp +34 639 25 50 89 · Tel +34 649 92 42 94 · info@autocaresrehene.com
+                      WhatsApp +34 692 38 01 85 · Tel +34 649 92 42 94 · info@autocaresrehene.com
                     </span>
                   </div>
                 </div>

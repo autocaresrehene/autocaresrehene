@@ -326,7 +326,7 @@ function normalizeQuotationSnapshot(s: any): QuotationSnapshot {
     customer: {
       fullName: c.fullName || 'Valued Client',
       email: c.email || 'info@autocaresrehene.com',
-      phone: c.phone || '+34639255089',
+      phone: c.phone || '+34692380185',
       companyName: c.companyName || null,
     },
     comments: s?.comments || null,
@@ -400,7 +400,7 @@ async function resolveQuotationSnapshotAndStatus(ref: string): Promise<{ snapsho
 
     const rawSnap = buildSnapshotFromEntities(
       booking,
-      customer || { fullName: 'Valued Client', email: 'info@autocaresrehene.com', phone: '+34639255089', companyName: null },
+      customer || { fullName: 'Valued Client', email: 'info@autocaresrehene.com', phone: '+34692380185', companyName: null },
       vehicle || { id: booking.vehicleId, name: 'Coach', category: 'Touring Coach', seats: 50 },
       pricing
     );

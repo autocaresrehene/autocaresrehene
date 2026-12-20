@@ -107,7 +107,7 @@ export const MinimalFooter: React.FC<MinimalFooterProps> = ({
                 className="inline-flex items-center gap-1.5 hover:text-white transition-colors whitespace-nowrap"
               >
                 <MessageCircle className="w-3.5 h-3.5 text-[#25D366]" aria-hidden="true" />
-                <span>+34 639 25 50 89</span>
+                <span>+34 692 38 01 85</span>
               </a>
             </div>
           </div>
@@ -232,7 +232,7 @@ export const MinimalFooter: React.FC<MinimalFooterProps> = ({
                   </p>
                   <p>
                     For direct itinerary adjustments or urgent dispatch assistance, contact our
-                    operations desk via WhatsApp at +34 639 25 50 89.
+                    operations desk via WhatsApp at +34 692 38 01 85.
                   </p>
                 </>
               )}

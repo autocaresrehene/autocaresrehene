@@ -81,7 +81,7 @@ const PDF_LABELS: Record<
     },
     footerNote:
       'All prices are expressed in Euros (EUR) and include private coach hire with a professional licensed driver (IVA incluido / VAT included). Confirmation is subject to fleet availability at booking confirmation.',
-    contactLine: 'AUTOCARES REHENE  |  WhatsApp: +34 639 25 50 89  |  Tel: +34 649 92 42 94  |  info@autocaresrehene.com',
+    contactLine: 'AUTOCARES REHENE  |  WhatsApp: +34 692 38 01 85  |  Tel: +34 649 92 42 94  |  info@autocaresrehene.com',
     idleDaysSuffix: 'idle day(s)',
     kmUnit: 'km',
     hoursUnit: 'hours',
@@ -135,7 +135,7 @@ const PDF_LABELS: Record<
     },
     footerNote:
       'Tous les tarifs sont exprimés en Euros (EUR) et incluent l’autocar privé avec chauffeur professionnel (TVA incluse / IVA incluido). Confirmation sous réserve de disponibilité lors de la validation.',
-    contactLine: 'AUTOCARES REHENE  |  WhatsApp : +34 639 25 50 89  |  Tél : +34 649 92 42 94  |  info@autocaresrehene.com',
+    contactLine: 'AUTOCARES REHENE  |  WhatsApp : +34 692 38 01 85  |  Tél : +34 649 92 42 94  |  info@autocaresrehene.com',
     idleDaysSuffix: 'jour(s) d’immobilisation',
     kmUnit: 'km',
     hoursUnit: 'heures',
@@ -189,7 +189,7 @@ const PDF_LABELS: Record<
     },
     footerNote:
       'Todos los importes están expresados en Euros (EUR) e incluyen autocar privado con conductor profesional (IVA incluido). Confirmación sujeta a disponibilidad de flota.',
-    contactLine: 'AUTOCARES REHENE  |  WhatsApp: +34 639 25 50 89  |  Tel: +34 649 92 42 94  |  info@autocaresrehene.com',
+    contactLine: 'AUTOCARES REHENE  |  WhatsApp: +34 692 38 01 85  |  Tel: +34 649 92 42 94  |  info@autocaresrehene.com',
     idleDaysSuffix: 'día(s) de estancia',
     kmUnit: 'km',
     hoursUnit: 'horas',
@@ -541,84 +541,24 @@ export async function generateQuotationPdfBuffer(
         align: 'right',
       });
 
-    // Footer on Page 1
-    const footerY = doc.page.height - 96;
+    // Single page Footer & Compact Notice
+    const singleFooterY = doc.page.height - 68;
     doc
-      .moveTo(44, footerY - 10)
-      .lineTo(pageWidth - 44, footerY - 10)
-      .lineWidth(0.75)
+      .moveTo(44, singleFooterY - 8)
+      .lineTo(pageWidth - 44, singleFooterY - 8)
+      .lineWidth(0.5)
       .strokeColor(border)
       .stroke();
     doc
       .font(fontRegular)
+      .fontSize(7.2)
+      .fillColor(charcoal)
+      .text(L.footerNote, 44, singleFooterY, { width: contentWidth, align: 'left' });
+    doc
+      .font(fontSemiBold)
       .fontSize(7.8)
-      .fillColor(charcoal)
-      .text(L.footerNote, 44, footerY, { width: contentWidth, align: 'left' });
-    doc
-      .font(fontSemiBold)
-      .fontSize(8)
       .fillColor(black)
-      .text(L.contactLine, 44, footerY + 36, { width: contentWidth, align: 'center' });
-
-    // Page 2: Cancellation Conditions & Data Protection (RGPD)
-    doc.addPage();
-    doc.rect(0, 0, pageWidth, 6).fill(orange);
-
-    // Header on Page 2
-    if (fs.existsSync(logoPath)) {
-      doc.image(logoPath, 44, 28, { width: 160 });
-    } else {
-      doc.font(fontBold).fontSize(17).fillColor(black).text('AUTOCARES REHENE', 44, 32);
-    }
-    doc
-      .font(fontSemiBold)
-      .fontSize(10)
-      .fillColor(orange)
-      .text(`${L.reference}: ${snapshot.reference}`, 44, 36, {
-        width: contentWidth,
-        align: 'right',
-      });
-
-    doc.moveTo(44, 62).lineTo(pageWidth - 44, 62).lineWidth(1).strokeColor(border).stroke();
-
-    let p2Y = 82;
-    doc.font(fontBold).fontSize(11).fillColor(orange).text(L.cancellationTitle, 44, p2Y);
-    p2Y += 18;
-
-    doc.font(fontRegular).fontSize(8).fillColor(charcoal);
-    for (const bullet of L.cancellationBullets) {
-      doc.text(bullet, 44, p2Y, { width: contentWidth, lineGap: 2.5 });
-      p2Y += doc.heightOfString(bullet, { width: contentWidth, lineGap: 2.5 }) + 6;
-    }
-
-    p2Y += 12;
-    doc.font(fontBold).fontSize(11).fillColor(orange).text(L.privacyTitle, 44, p2Y);
-    p2Y += 18;
-
-    doc.font(fontRegular).fontSize(7.8).fillColor(charcoal);
-    for (const para of L.privacyParagraphs) {
-      doc.text(para, 44, p2Y, { width: contentWidth, lineGap: 2.5 });
-      p2Y += doc.heightOfString(para, { width: contentWidth, lineGap: 2.5 }) + 7;
-    }
-
-    // Page 2 Footer
-    const p2FooterY = doc.page.height - 76;
-    doc
-      .moveTo(44, p2FooterY - 8)
-      .lineTo(pageWidth - 44, p2FooterY - 8)
-      .lineWidth(0.75)
-      .strokeColor(border)
-      .stroke();
-    doc
-      .font(fontRegular)
-      .fontSize(7.5)
-      .fillColor(charcoal)
-      .text(L.footerNote, 44, p2FooterY, { width: contentWidth, align: 'left' });
-    doc
-      .font(fontSemiBold)
-      .fontSize(8)
-      .fillColor(black)
-      .text(L.contactLine, 44, p2FooterY + 30, { width: contentWidth, align: 'center' });
+      .text(L.contactLine, 44, singleFooterY + 28, { width: contentWidth, align: 'center' });
 
     doc.end();
   });

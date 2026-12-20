@@ -257,7 +257,7 @@ export function buildWhatsAppUrl(params: {
   passengers?: number;
   customMessage?: string;
 }): string {
-  const phone = '34639255089';
+  const phone = '34692380185';
   let message = params.customMessage;
   if (!message) {
     if (params.reference) {

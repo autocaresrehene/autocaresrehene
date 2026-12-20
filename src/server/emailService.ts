@@ -85,7 +85,7 @@ export async function sendQuotationEmail(
         `Total Quotation: EUR ${snapshot.totalAmount.toFixed(2)}`,
         ...(snapshot.comments ? [`Comments: ${snapshot.comments}`] : []),
         '',
-        'To confirm or discuss your booking, reply to this email or contact us on WhatsApp: +34 639 25 50 89.',
+        'To confirm or discuss your booking, reply to this email or contact us on WhatsApp: +34 692 38 01 85.',
         '',
         'AUTOCARES REHENE',
       ].join('\n'),

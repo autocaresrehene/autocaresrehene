@@ -15,7 +15,7 @@ export function detectInitialLanguage(): Language {
       return browserLang;
     }
   }
-  return 'en';
+  return 'es';
 }
 
 export const translations = {
