@@ -510,10 +510,10 @@ export const BookingEngine: React.FC<BookingEngineProps> = ({
                 </h1>
                 <p className="text-xs sm:text-sm text-neutral-300 leading-relaxed max-w-xl">
                   {language === 'es'
-                    ? 'Cuéntanos los detalles de tu viaje y recibe un presupuesto personalizado de alquiler de autocar en menos de 30 minutos.'
+                    ? 'Cuéntanos los detalles de tu viaje y recibe un presupuesto personalizado de alquiler de autocar en menos de 30 segundos.'
                     : language === 'fr'
-                      ? 'Décrivez-nous votre trajet et recevez un devis personnalisé de location d’autocar sous 30 minutes.'
-                      : 'Tell us about your journey and receive a personalized bus rental quotation within 30 minutes.'}
+                      ? 'Décrivez-nous votre trajet et recevez un devis personnalisé de location d’autocar sous 30 secondes.'
+                      : 'Tell us about your journey and receive a personalized bus rental quotation within 30 seconds.'}
                 </p>
               </div>
 

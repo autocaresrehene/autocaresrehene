@@ -275,7 +275,7 @@ export const ValenciaSeoSections: React.FC<ValenciaSeoSectionsProps> = ({
           ctaLabel: 'GET YOUR FREE BUS HIRE QUOTE',
           ctaDisplay: 'SOLICITA TU PRESUPUESTO GRATIS',
           ctaSupport:
-            'Cuéntanos los detalles de tu viaje y recibe un presupuesto personalizado de alquiler de autocar en menos de 30 minutos.',
+            'Cuéntanos los detalles de tu viaje y recibe un presupuesto personalizado de alquiler de autocar en menos de 30 segundos.',
           fleetH2: 'Nuestra Flota de Alquiler de Autobuses',
           fleetSub:
             'Selecciona cualquier autocar de nuestra flota real (40 a 93 plazas) para iniciar tu presupuesto personalizado.',
@@ -324,7 +324,7 @@ export const ValenciaSeoSections: React.FC<ValenciaSeoSectionsProps> = ({
             {
               num: '04',
               title: 'Recibe tu presupuesto personalizado',
-              body: 'Envía tu solicitud y recíbelo por correo electrónico y PDF, con soporte directo en menos de 30 minutos.',
+              body: 'Envía tu solicitud y recíbelo por correo electrónico y PDF, con soporte directo en menos de 30 segundos.',
             },
           ],
         }
@@ -339,7 +339,7 @@ export const ValenciaSeoSections: React.FC<ValenciaSeoSectionsProps> = ({
             ctaLabel: 'GET YOUR FREE BUS HIRE QUOTE',
             ctaDisplay: 'OBTENIR VOTRE DEVIS GRATUIT',
             ctaSupport:
-              'Décrivez-nous votre trajet et recevez un devis personnalisé de location d’autocar sous 30 minutes.',
+              'Décrivez-nous votre trajet et recevez un devis personnalisé de location d’autocar sous 30 secondes.',
             fleetH2: 'Notre Flotte d’Autocars à Louer',
             fleetSub:
               'Cliquez sur n’importe quel autocar de notre flotte réelle (40 à 93 places) pour démarrer votre demande de devis.',
@@ -388,7 +388,7 @@ export const ValenciaSeoSections: React.FC<ValenciaSeoSectionsProps> = ({
               {
                 num: '04',
                 title: 'Recevez votre devis personnalisé',
-                body: 'Validez votre demande pour recevoir votre devis PDF par email et une confirmation rapide sous 30 minutes.',
+                body: 'Validez votre demande pour recevoir votre devis PDF par email et une confirmation rapide sous 30 secondes.',
               },
             ],
           }
@@ -402,7 +402,7 @@ export const ValenciaSeoSections: React.FC<ValenciaSeoSectionsProps> = ({
             ctaLabel: 'GET YOUR FREE BUS HIRE QUOTE',
             ctaDisplay: 'GET YOUR FREE BUS HIRE QUOTE',
             ctaSupport:
-              'Tell us about your journey and receive a personalized bus rental quotation within 30 minutes.',
+              'Tell us about your journey and receive a personalized bus rental quotation within 30 seconds.',
             fleetH2: 'Our Bus Rental Fleet',
             fleetSub:
               'Explore all 8 chauffeur-driven coaches in our Valencia fleet (40 to 93 seats). Select any bus to jump directly into your quote request.',
@@ -451,7 +451,7 @@ export const ValenciaSeoSections: React.FC<ValenciaSeoSectionsProps> = ({
               {
                 num: '04',
                 title: 'Receive your tailored quote',
-                body: 'Submit your contact details to receive your personalized quotation by email and PDF, backed by our team within 30 minutes.',
+                body: 'Submit your contact details to receive your personalized quotation by email and PDF, backed by our team within 30 seconds.',
               },
             ],
           };

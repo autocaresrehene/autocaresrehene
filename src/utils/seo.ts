@@ -26,7 +26,7 @@ export const VALENCIA_FAQ_ITEMS: Record<Language, FaqItem[]> = {
     {
       question: 'How do I get a bus hire quote in Valencia with AUTOCARES REHENE?',
       answer:
-        'Select your service type (One-Way Trip, Return Trip, or Valencia City Tour), enter your pickup point, destination, travel dates, and group size in our booking form, then choose your preferred coach and submit your details. You receive a personalized bus rental quotation by email and PDF, typically within 30 minutes.',
+        'Select your service type (One-Way Trip, Return Trip, or Valencia City Tour), enter your pickup point, destination, travel dates, and group size in our booking form, then choose your preferred coach and submit your details. You receive a personalized bus rental quotation by email and PDF, typically within 30 seconds.',
     },
     {
       question: 'What coach and bus sizes are available for hire in Valencia?',
@@ -58,7 +58,7 @@ export const VALENCIA_FAQ_ITEMS: Record<Language, FaqItem[]> = {
     {
       question: '¿Cómo puedo solicitar un presupuesto de alquiler de autobús en Valencia?',
       answer:
-        'Seleccione el tipo de servicio (Solo Ida, Ida y Vuelta o Tour por Valencia), indique origen, destino, fechas y número de pasajeros en nuestro formulario, elija su autocar y envíe la solicitud para recibir su presupuesto personalizado en PDF y por correo electrónico en menos de 30 minutos.',
+        'Seleccione el tipo de servicio (Solo Ida, Ida y Vuelta o Tour por Valencia), indique origen, destino, fechas y número de pasajeros en nuestro formulario, elija su autocar y envíe la solicitud para recibir su presupuesto personalizado en PDF y por correo electrónico en menos de 30 segundos.',
     },
     {
       question: '¿Qué capacidades de autobuses y autocares ofrecen en Valencia?',
@@ -90,7 +90,7 @@ export const VALENCIA_FAQ_ITEMS: Record<Language, FaqItem[]> = {
     {
       question: 'Comment obtenir un devis de location de bus à Valence avec AUTOCARES REHENE ?',
       answer:
-        'Choisissez votre formule (Aller Simple, Aller-Retour ou Visite de Valence), saisissez votre itinéraire, vos dates et le nombre de passagers, sélectionnez votre autocar puis envoyez votre demande pour recevoir votre devis personnalisé par email et PDF sous 30 minutes.',
+        'Choisissez votre formule (Aller Simple, Aller-Retour ou Visite de Valence), saisissez votre itinéraire, vos dates et le nombre de passagers, sélectionnez votre autocar puis envoyez votre demande pour recevoir votre devis personnalisé par email et PDF sous 30 secondes.',
     },
     {
       question: 'Quelles capacités d’autocars proposez-vous à Valence ?',

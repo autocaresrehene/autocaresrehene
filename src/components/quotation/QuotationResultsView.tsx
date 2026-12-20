@@ -304,8 +304,7 @@ export const QuotationResultsView: React.FC<QuotationResultsViewProps> = ({
                 <dt className="text-xs text-neutral-400">{t.quotation.vehicleLabel}</dt>
                 <dd className="font-semibold text-white mt-0.5">{quotation.vehicleName}</dd>
                 <dd className="text-xs text-neutral-400">
-                  {quotation.vehicleSeats} {t.form.seats} · {quotation.passengers} pax ·{' '}
-                  {quotation.luggageCount} {t.form.luggageCap}
+                  {quotation.vehicleCategory} · {quotation.vehicleSeats} {t.form.seats} · {quotation.passengers} pax
                 </dd>
               </div>
             </div>
