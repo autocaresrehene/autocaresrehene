@@ -541,24 +541,43 @@ export async function generateQuotationPdfBuffer(
         align: 'right',
       });
 
+    // Compact Cancellation & Privacy Notice on Single Page
+    y += 14;
+    doc.font(fontBold).fontSize(7.5).fillColor(orange).text(L.cancellationTitle, 44, y);
+    y += 10;
+    doc.font(fontRegular).fontSize(6.2).fillColor(charcoal);
+    for (const bullet of L.cancellationBullets) {
+      doc.text(bullet, 44, y, { width: contentWidth, lineGap: 1 });
+      y += doc.heightOfString(bullet, { width: contentWidth, lineGap: 1 }) + 3;
+    }
+
+    y += 4;
+    doc.font(fontBold).fontSize(7.5).fillColor(orange).text(L.privacyTitle, 44, y);
+    y += 10;
+    doc.font(fontRegular).fontSize(6.0).fillColor(charcoal);
+    for (const para of L.privacyParagraphs.slice(0, 2)) {
+      doc.text(para, 44, y, { width: contentWidth, lineGap: 1 });
+      y += doc.heightOfString(para, { width: contentWidth, lineGap: 1 }) + 3;
+    }
+
     // Single page Footer & Compact Notice
-    const singleFooterY = doc.page.height - 68;
+    const singleFooterY = doc.page.height - 52;
     doc
-      .moveTo(44, singleFooterY - 8)
-      .lineTo(pageWidth - 44, singleFooterY - 8)
+      .moveTo(44, singleFooterY - 6)
+      .lineTo(pageWidth - 44, singleFooterY - 6)
       .lineWidth(0.5)
       .strokeColor(border)
       .stroke();
     doc
       .font(fontRegular)
-      .fontSize(7.2)
+      .fontSize(6.8)
       .fillColor(charcoal)
       .text(L.footerNote, 44, singleFooterY, { width: contentWidth, align: 'left' });
     doc
       .font(fontSemiBold)
-      .fontSize(7.8)
+      .fontSize(7.2)
       .fillColor(black)
-      .text(L.contactLine, 44, singleFooterY + 28, { width: contentWidth, align: 'center' });
+      .text(L.contactLine, 44, singleFooterY + 18, { width: contentWidth, align: 'center' });
 
     doc.end();
   });
