@@ -50,7 +50,7 @@ test('buildStructuredDataGraph contains Organization, LocalBusiness, WebSite, Se
   assert.equal(serialized.includes('aggregateRating'), false);
   assert.equal(serialized.includes('reviewRating'), false);
   assert.equal(serialized.includes('AUTOCARES REHENE'), true);
-  assert.equal(serialized.includes('+34 649 92 42 94'), true);
+  assert.equal(serialized.includes('+34 692 38 01 85'), true);
 });
 
 test('buildSeoMetadata returns indexable localized titles within SEO length bounds and noindex for private routes', () => {

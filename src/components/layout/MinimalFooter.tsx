@@ -87,11 +87,11 @@ export const MinimalFooter: React.FC<MinimalFooterProps> = ({
 
             <div className="flex flex-wrap items-center gap-x-6 gap-y-3 text-sm text-neutral-300">
               <a
-                href="tel:+34649924294"
+                href="tel:+34692380185"
                 className="inline-flex items-center gap-1.5 hover:text-white transition-colors whitespace-nowrap"
               >
                 <Phone className="w-3.5 h-3.5 text-[#FF6B1A]" aria-hidden="true" />
-                <span>+34 649 92 42 94</span>
+                <span>+34 692 38 01 85</span>
               </a>
               <a
                 href="mailto:info@autocaresrehene.com"

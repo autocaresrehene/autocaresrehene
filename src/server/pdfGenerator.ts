@@ -81,7 +81,7 @@ const PDF_LABELS: Record<
     },
     footerNote:
       'All prices are expressed in Euros (EUR) and include private coach hire with a professional licensed driver (IVA incluido / VAT included). Confirmation is subject to fleet availability at booking confirmation.',
-    contactLine: 'AUTOCARES REHENE  |  WhatsApp: +34 692 38 01 85  |  Tel: +34 649 92 42 94  |  info@autocaresrehene.com',
+    contactLine: 'AUTOCARES REHENE  |  WhatsApp: +34 692 38 01 85  |  Tel: +34 692 38 01 85  |  info@autocaresrehene.com',
     idleDaysSuffix: 'idle day(s)',
     kmUnit: 'km',
     hoursUnit: 'hours',
@@ -135,7 +135,7 @@ const PDF_LABELS: Record<
     },
     footerNote:
       'Tous les tarifs sont exprimés en Euros (EUR) et incluent l’autocar privé avec chauffeur professionnel (TVA incluse / IVA incluido). Confirmation sous réserve de disponibilité lors de la validation.',
-    contactLine: 'AUTOCARES REHENE  |  WhatsApp : +34 692 38 01 85  |  Tél : +34 649 92 42 94  |  info@autocaresrehene.com',
+    contactLine: 'AUTOCARES REHENE  |  WhatsApp : +34 692 38 01 85  |  Tél : +34 692 38 01 85  |  info@autocaresrehene.com',
     idleDaysSuffix: 'jour(s) d’immobilisation',
     kmUnit: 'km',
     hoursUnit: 'heures',
@@ -189,7 +189,7 @@ const PDF_LABELS: Record<
     },
     footerNote:
       'Todos los importes están expresados en Euros (EUR) e incluyen autocar privado con conductor profesional (IVA incluido). Confirmación sujeta a disponibilidad de flota.',
-    contactLine: 'AUTOCARES REHENE  |  WhatsApp: +34 692 38 01 85  |  Tel: +34 649 92 42 94  |  info@autocaresrehene.com',
+    contactLine: 'AUTOCARES REHENE  |  WhatsApp: +34 692 38 01 85  |  Tel: +34 692 38 01 85  |  info@autocaresrehene.com',
     idleDaysSuffix: 'día(s) de estancia',
     kmUnit: 'km',
     hoursUnit: 'horas',

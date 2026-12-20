@@ -633,7 +633,7 @@ export const QuotationResultsView: React.FC<QuotationResultsViewProps> = ({
                   <div className="pt-3 border-t border-neutral-100 flex flex-wrap items-center justify-between gap-2 text-[11px] text-neutral-500">
                     <span>AUTOCARES REHENE · Professional European Coach Charter</span>
                     <span className="font-mono">
-                      WhatsApp +34 692 38 01 85 · Tel +34 649 92 42 94 · info@autocaresrehene.com
+                      WhatsApp +34 692 38 01 85 · Tel +34 692 38 01 85 · info@autocaresrehene.com
                     </span>
                   </div>
                 </div>
