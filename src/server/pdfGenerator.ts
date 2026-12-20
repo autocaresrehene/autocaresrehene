@@ -526,23 +526,24 @@ export async function generateQuotationPdfBuffer(
 
     // Grand Total Bar
     y += 12;
-    doc.roundedRect(44, y, contentWidth, 40, 6).fill(black);
+    const totalBarY = y;
+    doc.roundedRect(44, totalBarY, contentWidth, 40, 6).fill(black);
     doc
       .font(fontSemiBold)
       .fontSize(10)
       .fillColor('#FFFFFF')
-      .text(L.totalAmount, 58, y + 13, { width: 320 });
+      .text(L.totalAmount, 58, totalBarY + 13, { width: 320 });
     doc
       .font(fontBold)
       .fontSize(13.5)
       .fillColor(orange)
-      .text(fmtEur(snapshot.totalAmount), 380, y + 10, {
+      .text(fmtEur(snapshot.totalAmount), 380, totalBarY + 10, {
         width: contentWidth - 350,
         align: 'right',
       });
 
-    // Compact Cancellation & Privacy Notice on Single Page
-    y += 14;
+    // Compact Cancellation & Privacy Notice on Single Page (placed cleanly below total bar)
+    y = totalBarY + 52;
     doc.font(fontBold).fontSize(7.5).fillColor(orange).text(L.cancellationTitle, 44, y);
     y += 10;
     doc.font(fontRegular).fontSize(6.2).fillColor(charcoal);
