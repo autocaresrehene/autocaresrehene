@@ -1157,52 +1157,6 @@ export const BookingEngine: React.FC<BookingEngineProps> = ({
 
                 <div>
                   <label
-                    htmlFor="luggage-count"
-                    className="block text-sm font-semibold text-white mb-2"
-                  >
-                    {t.form.luggage}
-                  </label>
-                  <div className="flex items-center gap-3">
-                    <button
-                      type="button"
-                      aria-label="Decrease luggage"
-                      onClick={() => setLuggageCount((l) => Math.max(0, (typeof l === 'number' ? l : 1) - 1))}
-                      className="w-11 h-11 rounded-xl bg-white/[0.06] border border-white/[0.12] text-white flex items-center justify-center hover:bg-white/[0.12] cursor-pointer"
-                    >
-                      <Minus className="w-4 h-4" />
-                    </button>
-                    <div className="relative flex-1 max-w-[140px]">
-                      <Luggage className="w-4 h-4 text-[#FF7A2E] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                      <input
-                        id="luggage-count"
-                        type="number"
-                        min={0}
-                        max={300}
-                        value={luggageCount}
-                        onChange={(e) => {
-                          const val = e.target.value;
-                          if (val === '') {
-                            setLuggageCount('');
-                          } else {
-                            setLuggageCount(Math.max(0, Math.min(300, Number(val) || 0)));
-                          }
-                        }}
-                        className="w-full pl-10 pr-3 py-2.5 text-center font-mono font-semibold text-base text-white bg-white/[0.06] border border-white/[0.12] rounded-xl focus:outline-none focus:ring-2 focus:ring-[#FF6B1A]/35 focus:border-[#FF6B1A]"
-                      />
-                    </div>
-                    <button
-                      type="button"
-                      aria-label="Increase luggage"
-                      onClick={() => setLuggageCount((l) => Math.min(300, (typeof l === 'number' ? l : 0) + 1))}
-                      className="w-11 h-11 rounded-xl bg-white/[0.06] border border-white/[0.12] text-white flex items-center justify-center hover:bg-white/[0.12] cursor-pointer"
-                    >
-                      <Plus className="w-4 h-4" />
-                    </button>
-                  </div>
-                </div>
-
-                <div>
-                  <label
                     htmlFor="wheelchair-count"
                     className="block text-sm font-semibold text-white mb-2"
                   >

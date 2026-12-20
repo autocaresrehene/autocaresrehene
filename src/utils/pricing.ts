@@ -118,7 +118,7 @@ export function calculateQuotationPrice(
         ? pricing.valenciaFullDayDurationHours
         : pricing.valenciaHalfDayDurationHours;
 
-    const wheelchairSurcharge = wcCount > 0 ? roundCurrency(fixedTourPrice * 0.30 * wcCount) : 0;
+    const wheelchairSurcharge = wcCount > 0 ? roundCurrency(fixedTourPrice * 0.30) : 0;
     const extraSuitcaseCharge = roundCurrency(scCount * 5);
     const totalAmount = roundCurrency(fixedTourPrice + wheelchairSurcharge + extraSuitcaseCharge);
 
