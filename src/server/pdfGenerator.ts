@@ -97,7 +97,6 @@ const PDF_LABELS: Record<
     privacyParagraphs: [
       'In accordance with Regulation (EU) 2016/679 (GDPR) and Organic Law 3/2018 (LOPDGDD), the client is informed that personal data will be processed by AUTOCARES REHENE (info@autocaresrehene.com) as data controller for managing this quotation, booking, transport service, and billing.',
       'The legal basis is pre-contractual measures and contract execution (Art. 6.1.b GDPR) and legal obligations. Data is retained for the commercial relationship and statutory periods, and is not disclosed to third parties except for service execution or legal requirements.',
-      'Clients may exercise rights of access, rectification, erasure, restriction, and portability by writing to info@autocaresrehene.com, or file a complaint with the Data Protection Authority.',
     ],
   },
   fr: {
@@ -151,7 +150,6 @@ const PDF_LABELS: Record<
     privacyParagraphs: [
       'Conformément au RGPD, vos données personnelles sont traitées par AUTOCARES REHENE (info@autocaresrehene.com) pour la gestion de ce devis, de la réservation et de la facturation du transport.',
       'La base légale est l’exécution du contrat et les obligations légales. Les données sont conservées pendant la durée de la relation commerciale.',
-      'Le client peut exercer ses droits d’accès, rectification, suppression en écrivant à info@autocaresrehene.com.',
     ],
   },
   es: {
@@ -196,16 +194,15 @@ const PDF_LABELS: Record<
     fixedUnit: 'Tarifa fija',
     cancellationTitle: 'CONDICIONES DE CANCELACIÓN',
     cancellationBullets: [
-      '• Cancelación sin coste si se comunica por escrito con 72 horas o más de antelación a la fecha y hora de salida.',
-      '• Con menos de 72 horas de antelación, o en caso de no presentación del cliente, se facturará el 100 % del importe del servicio.',
-      '• Los cambios de fecha, horario o itinerario quedan sujetos a disponibilidad y pueden dar lugar a un nuevo presupuesto.',
-      '• Si Autocares Rehene no pudiera prestar el servicio por causa de fuerza mayor, ofrecerá un servicio alternativo o el reembolso íntegro de las cantidades abonadas.',
+      '• Cancelación sin coste si se comunica por escrito con 72 horas o más de antelación à la fecha y hora de salida.',
+      '• Con menos de 72 horas de antelación, o en caso de no presentación del cliente, se facturará el 100 % del importe.',
+      '• Los cambios de fecha, horario o itinerario quedan sujetos a disponibilidad y nuevo presupuesto.',
+      '• Si Autocares Rehene no pudiera prestar el servicio por fuerza mayor, ofrecerá alternativa o reembolso íntegro.',
     ],
     privacyTitle: 'PROTECCIÓN DE DATOS',
     privacyParagraphs: [
-      'De conformidad con el Reglamento (UE) 2016/679 (RGPD) y la Ley Orgánica 3/2018 (LOPDGDD), se informa al cliente de que sus datos personales serán tratados por AUTOCARES REHENE (info@autocaresrehene.com) como responsable del tratamiento, con la finalidad de gestionar el presente presupuesto, la reserva, la prestación del servicio de transporte y su facturación.',
-      'La base legal es la aplicación de medidas precontractuales y la ejecución del contrato (art. 6.1.b RGPD), así como el cumplimiento de obligaciones legales. Los datos se conservarán mientras dure la relación comercial y durante los plazos legalmente exigidos, y no se cederán a terceros salvo obligación legal o cuando sea necesario para prestar el servicio.',
-      'El cliente puede ejercer sus derechos de acceso, rectificación, supresión, oposición, limitación y portabilidad escribiendo a info@autocaresrehene.com, así como presentar una reclamación ante la Agencia Española de Protección de Datos (www.aepd.es).',
+      'De conformidad con el RGPD y LOPDGDD, sus datos personales serán tratados por AUTOCARES REHENE (info@autocaresrehene.com) para gestionar este presupuesto, la reserva y la facturación.',
+      'La base legal es la ejecución del contrato y obligaciones legales. Los datos se conservan durante la relación comercial y plazos legales.',
     ],
   },
 };
@@ -237,7 +234,7 @@ export async function generateQuotationPdfBuffer(
   return new Promise((resolve, reject) => {
     const doc = new PDFDocument({
       size: 'A4',
-      margin: 44,
+      margin: 32,
       info: {
         Title: `AUTOCARES REHENE Quotation ${snapshot.reference}`,
         Author: 'AUTOCARES REHENE',
@@ -277,7 +274,7 @@ export async function generateQuotationPdfBuffer(
     const fontBold = hasPoppins ? 'Poppins-Bold' : 'Helvetica-Bold';
 
     const pageWidth = doc.page.width;
-    const contentWidth = pageWidth - 88;
+    const contentWidth = pageWidth - 64;
     const orange = '#FF5C00';
     const black = '#0D0D0F';
     const charcoal = '#4B5563';
@@ -285,7 +282,7 @@ export async function generateQuotationPdfBuffer(
     const lightBg = '#F8F9FB';
 
     // Top orange brand bar
-    doc.rect(0, 0, pageWidth, 6).fill(orange);
+    doc.rect(0, 0, pageWidth, 5).fill(orange);
 
     // Header: Official Logo + Quotation Meta
     const logoPath = path.resolve(
@@ -293,114 +290,114 @@ export async function generateQuotationPdfBuffer(
       'public/assets/aistudio/autocares_rehene_png_1483a4bb.png'
     );
     if (fs.existsSync(logoPath)) {
-      doc.image(logoPath, 44, 28, { width: 175 });
+      doc.image(logoPath, 32, 22, { width: 160 });
     } else {
-      doc.font(fontBold).fontSize(19).fillColor(black).text('AUTOCARES REHENE', 44, 32);
+      doc.font(fontBold).fontSize(17).fillColor(black).text('AUTOCARES REHENE', 32, 26);
     }
 
     doc
       .font(fontBold)
-      .fontSize(14)
+      .fontSize(13)
       .fillColor(black)
-      .text(L.proposalTitle, 44, 26, { width: contentWidth, align: 'right' });
+      .text(L.proposalTitle, 32, 20, { width: contentWidth, align: 'right' });
 
     doc
       .font(fontSemiBold)
-      .fontSize(10)
+      .fontSize(9.5)
       .fillColor(orange)
-      .text(`${L.reference}: ${snapshot.reference}`, 44, 48, {
+      .text(`${L.reference}: ${snapshot.reference}`, 32, 38, {
         width: contentWidth,
         align: 'right',
       });
 
     doc
       .font(fontRegular)
-      .fontSize(8.5)
+      .fontSize(8)
       .fillColor(charcoal)
-      .text(`${L.date}: ${formatDateDDMMYYYY(snapshot.quotationDate)}`, 44, 65, {
+      .text(`${L.date}: ${formatDateDDMMYYYY(snapshot.quotationDate)}`, 32, 52, {
         width: contentWidth,
         align: 'right',
       })
-      .text(L.validFor, 44, 78, { width: contentWidth, align: 'right' });
+      .text(L.validFor, 32, 64, { width: contentWidth, align: 'right' });
 
     // Divider
-    doc.moveTo(44, 102).lineTo(pageWidth - 44, 102).lineWidth(1).strokeColor(border).stroke();
+    doc.moveTo(32, 82).lineTo(pageWidth - 32, 82).lineWidth(1).strokeColor(border).stroke();
 
     // Two-column info cards: Customer Details & Trip Overview
-    let y = 116;
-    const colGap = 18;
+    let y = 92;
+    const colGap = 16;
     const colW = (contentWidth - colGap) / 2;
 
     // Left Card: Customer
-    doc.roundedRect(44, y, colW, 114, 6).fillAndStroke(lightBg, border);
+    doc.roundedRect(32, y, colW, 95, 5).fillAndStroke(lightBg, border);
     doc
       .font(fontSemiBold)
-      .fontSize(8)
+      .fontSize(7.5)
       .fillColor(orange)
-      .text(L.customerSection, 56, y + 11);
+      .text(L.customerSection, 42, y + 9);
 
     doc
       .font(fontBold)
-      .fontSize(10.5)
+      .fontSize(10)
       .fillColor(black)
-      .text(snapshot.customer.fullName, 56, y + 26, { width: colW - 24 });
+      .text(snapshot.customer.fullName, 42, y + 22, { width: colW - 20 });
 
-    let cy = y + 44;
-    doc.font(fontRegular).fontSize(8.8).fillColor(charcoal);
+    let cy = y + 38;
+    doc.font(fontRegular).fontSize(8.2).fillColor(charcoal);
     if (snapshot.customer.companyName) {
-      doc.text(snapshot.customer.companyName, 56, cy, { width: colW - 24 });
-      cy += 14;
+      doc.text(snapshot.customer.companyName, 42, cy, { width: colW - 20 });
+      cy += 12;
     }
-    doc.text(snapshot.customer.email, 56, cy, { width: colW - 24 });
-    cy += 14;
-    doc.text(snapshot.customer.phone, 56, cy, { width: colW - 24 });
+    doc.text(snapshot.customer.email, 42, cy, { width: colW - 20 });
+    cy += 12;
+    doc.text(snapshot.customer.phone, 42, cy, { width: colW - 20 });
 
     // Right Card: Vehicle & Group Summary
-    const rightX = 44 + colW + colGap;
-    doc.roundedRect(rightX, y, colW, 114, 6).fillAndStroke(lightBg, border);
+    const rightX = 32 + colW + colGap;
+    doc.roundedRect(rightX, y, colW, 95, 5).fillAndStroke(lightBg, border);
     doc
       .font(fontSemiBold)
-      .fontSize(8)
+      .fontSize(7.5)
       .fillColor(orange)
-      .text(L.vehicle.toUpperCase(), rightX + 12, y + 11);
+      .text(L.vehicle.toUpperCase(), rightX + 10, y + 9);
 
     doc
       .font(fontBold)
-      .fontSize(10.5)
+      .fontSize(10)
       .fillColor(black)
-      .text(snapshot.vehicleName, rightX + 12, y + 26, { width: colW - 24 });
+      .text(snapshot.vehicleName, rightX + 10, y + 22, { width: colW - 20 });
 
     doc
       .font(fontRegular)
-      .fontSize(8.8)
+      .fontSize(8.2)
       .fillColor(charcoal)
       .text(
         `${snapshot.vehicleCategory} · ${snapshot.vehicleSeats} seats`,
-        rightX + 12,
-        y + 44,
-        { width: colW - 24 }
+        rightX + 10,
+        y + 38,
+        { width: colW - 20 }
       )
       .text(
         `${L.passengers}: ${snapshot.passengers}   |   ${L.luggage}: ${snapshot.luggageCount}`,
-        rightX + 12,
-        y + 61,
-        { width: colW - 24 }
+        rightX + 10,
+        y + 53,
+        { width: colW - 20 }
       )
       .text(
         `${L.tripType}: ${L.tripTypeNames[snapshot.tripType] || snapshot.tripType}`,
-        rightX + 12,
-        y + 78,
-        { width: colW - 24 }
+        rightX + 10,
+        y + 68,
+        { width: colW - 20 }
       );
 
     // Journey Specification Block
-    y = 248;
+    y = 200;
     doc
       .font(fontSemiBold)
-      .fontSize(8.5)
+      .fontSize(8)
       .fillColor(orange)
-      .text(L.journeySection, 44, y);
-    y += 16;
+      .text(L.journeySection, 32, y);
+    y += 14;
 
     const rows: [string, string][] = [
       [L.departure, snapshot.departureLocation],
@@ -425,38 +422,35 @@ export async function generateQuotationPdfBuffer(
           : `${snapshot.totalDistanceKm.toFixed(1)} ${L.kmUnit}`;
       rows.push([L.quantity, distDetail]);
     }
-    if (snapshot.comments) {
-      rows.push([L.comments, snapshot.comments]);
-    }
 
     for (const [label, value] of rows) {
-      doc.font(fontSemiBold).fontSize(8.8).fillColor(charcoal).text(label, 44, y, { width: 150 });
+      doc.font(fontSemiBold).fontSize(8.2).fillColor(charcoal).text(label, 32, y, { width: 140 });
       doc
         .font(fontRegular)
-        .fontSize(9)
+        .fontSize(8.5)
         .fillColor(black)
-        .text(value, 200, y, { width: contentWidth - 156 });
-      const textHeight = doc.heightOfString(value, { width: contentWidth - 156 });
-      y += Math.max(18, textHeight + 6);
+        .text(value, 180, y, { width: contentWidth - 148 });
+      const textHeight = doc.heightOfString(value, { width: contentWidth - 148 });
+      y += Math.max(15, textHeight + 4);
     }
 
     // Pricing Table
-    y += 14;
+    y += 10;
     doc
       .font(fontSemiBold)
-      .fontSize(8.5)
+      .fontSize(8)
       .fillColor(orange)
-      .text(L.pricingSection, 44, y);
-    y += 16;
+      .text(L.pricingSection, 32, y);
+    y += 14;
 
     // Table Header
-    doc.rect(44, y, contentWidth, 26).fill(black);
-    doc.font(fontSemiBold).fontSize(8.2).fillColor('#FFFFFF');
-    doc.text(L.description, 54, y + 7, { width: 225 });
-    doc.text(L.quantity, 285, y + 7, { width: 95 });
-    doc.text(L.unitPrice, 385, y + 7, { width: 75, align: 'right' });
-    doc.text(L.amount, 465, y + 7, { width: contentWidth - 431, align: 'right' });
-    y += 26;
+    doc.rect(32, y, contentWidth, 22).fill(black);
+    doc.font(fontSemiBold).fontSize(7.8).fillColor('#FFFFFF');
+    doc.text(L.description, 40, y + 6, { width: 220 });
+    doc.text(L.quantity, 275, y + 6, { width: 90 });
+    doc.text(L.unitPrice, 375, y + 6, { width: 70, align: 'right' });
+    doc.text(L.amount, 455, y + 6, { width: contentWidth - 423, align: 'right' });
+    y += 22;
 
     const lineItems: { desc: string; qty: string; rate: string; amount: number }[] = [];
 
@@ -500,85 +494,85 @@ export async function generateQuotationPdfBuffer(
     }
 
     lineItems.forEach((item, idx) => {
-      const rowH = 30;
+      const rowH = 24;
       if (idx % 2 === 1) {
-        doc.rect(44, y, contentWidth, rowH).fill(lightBg);
+        doc.rect(32, y, contentWidth, rowH).fill(lightBg);
       }
-      doc.font(fontMedium).fontSize(9).fillColor(black);
-      doc.text(item.desc, 54, y + 9, { width: 225 });
-      doc.font(fontRegular).fillColor(charcoal).text(item.qty, 285, y + 9, { width: 95 });
-      doc.text(item.rate, 385, y + 9, { width: 75, align: 'right' });
+      doc.font(fontMedium).fontSize(8.5).fillColor(black);
+      doc.text(item.desc, 40, y + 7, { width: 220 });
+      doc.font(fontRegular).fillColor(charcoal).text(item.qty, 275, y + 7, { width: 90 });
+      doc.text(item.rate, 375, y + 7, { width: 70, align: 'right' });
       doc
         .font(fontBold)
         .fillColor(black)
-        .text(fmtEur(item.amount), 465, y + 9, {
-          width: contentWidth - 431,
+        .text(fmtEur(item.amount), 455, y + 7, {
+          width: contentWidth - 423,
           align: 'right',
         });
       doc
-        .moveTo(44, y + rowH)
-        .lineTo(pageWidth - 44, y + rowH)
-        .lineWidth(0.5)
+        .moveTo(32, y + rowH)
+        .lineTo(pageWidth - 32, y + rowH)
+        .lineWidth(0.4)
         .strokeColor(border)
         .stroke();
       y += rowH;
     });
 
     // Grand Total Bar
-    y += 12;
+    y += 10;
     const totalBarY = y;
-    doc.roundedRect(44, totalBarY, contentWidth, 40, 6).fill(black);
+    doc.roundedRect(32, totalBarY, contentWidth, 34, 5).fill(black);
     doc
       .font(fontSemiBold)
-      .fontSize(10)
+      .fontSize(9.5)
       .fillColor('#FFFFFF')
-      .text(L.totalAmount, 58, totalBarY + 13, { width: 320 });
+      .text(L.totalAmount, 44, totalBarY + 11, { width: 310 });
     doc
       .font(fontBold)
-      .fontSize(13.5)
+      .fontSize(12.5)
       .fillColor(orange)
-      .text(fmtEur(snapshot.totalAmount), 380, totalBarY + 10, {
-        width: contentWidth - 350,
+      .text(fmtEur(snapshot.totalAmount), 370, totalBarY + 9, {
+        width: contentWidth - 340,
         align: 'right',
       });
 
-    // Compact Cancellation & Privacy Notice on Single Page (placed cleanly below total bar)
-    y = totalBarY + 52;
-    doc.font(fontBold).fontSize(7.5).fillColor(orange).text(L.cancellationTitle, 44, y);
-    y += 10;
-    doc.font(fontRegular).fontSize(6.2).fillColor(charcoal);
+    // Compact Cancellation & Privacy Notice on Single Page
+    y = totalBarY + 44;
+    doc.font(fontBold).fontSize(7).fillColor(orange).text(L.cancellationTitle, 32, y);
+    y += 9;
+    doc.font(fontRegular).fontSize(5.8).fillColor(charcoal);
     for (const bullet of L.cancellationBullets) {
-      doc.text(bullet, 44, y, { width: contentWidth, lineGap: 1 });
-      y += doc.heightOfString(bullet, { width: contentWidth, lineGap: 1 }) + 3;
+      doc.text(bullet, 32, y, { width: contentWidth, lineGap: 0.5 });
+      y += doc.heightOfString(bullet, { width: contentWidth, lineGap: 0.5 }) + 2;
     }
 
-    y += 4;
-    doc.font(fontBold).fontSize(7.5).fillColor(orange).text(L.privacyTitle, 44, y);
-    y += 10;
-    doc.font(fontRegular).fontSize(6.0).fillColor(charcoal);
-    for (const para of L.privacyParagraphs.slice(0, 2)) {
-      doc.text(para, 44, y, { width: contentWidth, lineGap: 1 });
-      y += doc.heightOfString(para, { width: contentWidth, lineGap: 1 }) + 3;
+    y += 3;
+    doc.font(fontBold).fontSize(7).fillColor(orange).text(L.privacyTitle, 32, y);
+    y += 9;
+    doc.font(fontRegular).fontSize(5.8).fillColor(charcoal);
+    for (const para of L.privacyParagraphs.slice(0, 1)) {
+      doc.text(para, 32, y, { width: contentWidth, lineGap: 0.5 });
+      y += doc.heightOfString(para, { width: contentWidth, lineGap: 0.5 }) + 2;
     }
 
-    // Single page Footer & Compact Notice
-    const singleFooterY = doc.page.height - 52;
+    // Single page Footer & Compact Notice at exact bottom
+    const singleFooterY = doc.page.height - 38;
     doc
-      .moveTo(44, singleFooterY - 6)
-      .lineTo(pageWidth - 44, singleFooterY - 6)
-      .lineWidth(0.5)
+      .moveTo(32, singleFooterY - 5)
+      .lineTo(pageWidth - 32, singleFooterY - 5)
+      .lineWidth(0.4)
       .strokeColor(border)
       .stroke();
     doc
       .font(fontRegular)
-      .fontSize(6.8)
+      .fontSize(6.2)
       .fillColor(charcoal)
-      .text(L.footerNote, 44, singleFooterY, { width: contentWidth, align: 'left' });
+      .text(L.footerNote, 32, singleFooterY, { width: contentWidth, align: 'left' });
     doc
       .font(fontSemiBold)
-      .fontSize(7.2)
+      .fontSize(6.8)
       .fillColor(black)
-      .text(L.contactLine, 44, singleFooterY + 18, { width: contentWidth, align: 'center' });
+      .text(L.contactLine, 32, singleFooterY + 16, { width: contentWidth, align: 'center' });
 
     doc.end();
   });
