@@ -403,6 +403,18 @@ export const BookingsPanel: React.FC<BookingsPanelProps> = ({
               </button>
             </div>
 
+            {/* Saved Customer Filled-Up Data Summary */}
+            <div className="bg-orange-50/50 rounded-xl p-3.5 border border-orange-200/60 space-y-1 text-xs">
+              <p className="font-bold text-[#0D0D0F]">Customer: {editing.customer?.fullName}</p>
+              {editing.customer?.companyName && (
+                <p className="text-neutral-700">Company: {editing.customer.companyName}</p>
+              )}
+              <p className="text-neutral-700">Email: {editing.customer?.email} · Phone: {editing.customer?.phone}</p>
+              <p className="text-neutral-600 font-mono">
+                Luggage: {editing.luggageCount} bags {editing.intermediateStops && editing.intermediateStops.length > 0 ? `· Stops: ${editing.intermediateStops.join(' → ')}` : ''}
+              </p>
+            </div>
+
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
                 <label className="block text-xs font-semibold text-neutral-600 mb-1">

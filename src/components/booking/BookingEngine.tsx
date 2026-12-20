@@ -86,6 +86,8 @@ export const BookingEngine: React.FC<BookingEngineProps> = ({
   // Group & Bus
   const [passengers, setPassengers] = useState<number | ''>('');
   const [luggageCount, setLuggageCount] = useState<number | ''>('');
+  const [wheelchairCount, setWheelchairCount] = useState<number | ''>(0);
+  const [extraSuitcaseCount, setExtraSuitcaseCount] = useState<number | ''>(0);
   const [selectedVehicleId, setSelectedVehicleId] = useState<number | null>(null);
 
   // Customer info
@@ -270,6 +272,8 @@ export const BookingEngine: React.FC<BookingEngineProps> = ({
           returnTime: tripType === 'return' ? returnTime : null,
           passengers: typeof passengers === 'number' ? passengers : 1,
           luggageCount: typeof luggageCount === 'number' ? luggageCount : 0,
+          wheelchairCount: typeof wheelchairCount === 'number' ? wheelchairCount : 0,
+          extraSuitcaseCount: typeof extraSuitcaseCount === 'number' ? extraSuitcaseCount : 0,
           vehicleId: selectedVehicle.id,
           outboundDistanceKm: tripType === 'valencia_tour' ? 0 : computedRoute?.outboundKm ?? 0,
           returnDistanceKm: tripType === 'return' ? computedRoute?.returnKm ?? 0 : 0,
@@ -295,6 +299,15 @@ export const BookingEngine: React.FC<BookingEngineProps> = ({
       if (!res.ok) {
         throw new Error(payload.error || 'Could not submit quotation request.');
       }
+      setFullName('');
+      setEmail('');
+      setPhone('');
+      setCompanyName('');
+      setComments('');
+      setPassengers('');
+      setLuggageCount('');
+      setWheelchairCount(0);
+      setExtraSuitcaseCount(0);
       onQuotationCreated(payload.reference);
     } catch (err) {
       setSubmitError(err instanceof Error ? err.message : 'Submission failed.');
@@ -1181,6 +1194,90 @@ export const BookingEngine: React.FC<BookingEngineProps> = ({
                       type="button"
                       aria-label="Increase luggage"
                       onClick={() => setLuggageCount((l) => Math.min(300, (typeof l === 'number' ? l : 0) + 1))}
+                      className="w-11 h-11 rounded-xl bg-white/[0.06] border border-white/[0.12] text-white flex items-center justify-center hover:bg-white/[0.12] cursor-pointer"
+                    >
+                      <Plus className="w-4 h-4" />
+                    </button>
+                  </div>
+                </div>
+
+                <div>
+                  <label
+                    htmlFor="wheelchair-count"
+                    className="block text-sm font-semibold text-white mb-2"
+                  >
+                    {language === 'es' ? 'Silla de ruedas plegable (+30% recargo)' : language === 'fr' ? 'Fauteuil roulant (+30% supp.)' : 'Wheelchair User (+30% surcharge)'}
+                  </label>
+                  <div className="flex items-center gap-3">
+                    <button
+                      type="button"
+                      aria-label="Decrease wheelchairs"
+                      onClick={() => setWheelchairCount((w) => Math.max(0, (typeof w === 'number' ? w : 1) - 1))}
+                      className="w-11 h-11 rounded-xl bg-white/[0.06] border border-white/[0.12] text-white flex items-center justify-center hover:bg-white/[0.12] cursor-pointer"
+                    >
+                      <Minus className="w-4 h-4" />
+                    </button>
+                    <div className="relative flex-1 max-w-[140px]">
+                      <Users className="w-4 h-4 text-[#FF7A2E] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                      <input
+                        id="wheelchair-count"
+                        type="number"
+                        min={0}
+                        max={50}
+                        value={wheelchairCount}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          setWheelchairCount(val === '' ? 0 : Math.max(0, Number(val) || 0));
+                        }}
+                        className="w-full pl-10 pr-3 py-2.5 text-center font-mono font-semibold text-base text-white bg-white/[0.06] border border-white/[0.12] rounded-xl focus:outline-none focus:ring-2 focus:ring-[#FF6B1A]/35 focus:border-[#FF6B1A]"
+                      />
+                    </div>
+                    <button
+                      type="button"
+                      aria-label="Increase wheelchairs"
+                      onClick={() => setWheelchairCount((w) => (typeof w === 'number' ? w : 0) + 1)}
+                      className="w-11 h-11 rounded-xl bg-white/[0.06] border border-white/[0.12] text-white flex items-center justify-center hover:bg-white/[0.12] cursor-pointer"
+                    >
+                      <Plus className="w-4 h-4" />
+                    </button>
+                  </div>
+                </div>
+
+                <div>
+                  <label
+                    htmlFor="extra-suitcase-count"
+                    className="block text-sm font-semibold text-white mb-2"
+                  >
+                    {language === 'es' ? 'Extra Maleta (€5 / u.)' : language === 'fr' ? 'Valise supplémentaire (€5)' : 'Extra Suitcase (€5 each)'}
+                  </label>
+                  <div className="flex items-center gap-3">
+                    <button
+                      type="button"
+                      aria-label="Decrease extra suitcases"
+                      onClick={() => setExtraSuitcaseCount((s) => Math.max(0, (typeof s === 'number' ? s : 1) - 1))}
+                      className="w-11 h-11 rounded-xl bg-white/[0.06] border border-white/[0.12] text-white flex items-center justify-center hover:bg-white/[0.12] cursor-pointer"
+                    >
+                      <Minus className="w-4 h-4" />
+                    </button>
+                    <div className="relative flex-1 max-w-[140px]">
+                      <Luggage className="w-4 h-4 text-[#FF7A2E] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                      <input
+                        id="extra-suitcase-count"
+                        type="number"
+                        min={0}
+                        max={100}
+                        value={extraSuitcaseCount}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          setExtraSuitcaseCount(val === '' ? 0 : Math.max(0, Number(val) || 0));
+                        }}
+                        className="w-full pl-10 pr-3 py-2.5 text-center font-mono font-semibold text-base text-white bg-white/[0.06] border border-white/[0.12] rounded-xl focus:outline-none focus:ring-2 focus:ring-[#FF6B1A]/35 focus:border-[#FF6B1A]"
+                      />
+                    </div>
+                    <button
+                      type="button"
+                      aria-label="Increase extra suitcases"
+                      onClick={() => setExtraSuitcaseCount((s) => (typeof s === 'number' ? s : 0) + 1)}
                       className="w-11 h-11 rounded-xl bg-white/[0.06] border border-white/[0.12] text-white flex items-center justify-center hover:bg-white/[0.12] cursor-pointer"
                     >
                       <Plus className="w-4 h-4" />

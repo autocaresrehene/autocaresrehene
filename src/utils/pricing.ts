@@ -14,6 +14,8 @@ export interface PriceCalculationInput {
   outboundDate: string;
   returnDate?: string | null;
   tourPackage?: TourPackage | null;
+  wheelchairCount?: number;
+  extraSuitcaseCount?: number;
   pricing: Pick<
     PricingSettings,
     | 'oneWayRatePerKm'
@@ -37,6 +39,8 @@ export interface PriceCalculationResult {
   ratePerKm: number;
   basePrice: number;
   downtimeCharge: number;
+  wheelchairSurcharge: number;
+  extraSuitcaseCharge: number;
   fixedTourPrice: number | null;
   tourDurationHours: number | null;
   totalAmount: number;
@@ -101,6 +105,8 @@ export function calculateQuotationPrice(
   input: PriceCalculationInput
 ): PriceCalculationResult {
   const { tripType, pricing } = input;
+  const wcCount = Math.max(0, input.wheelchairCount || 0);
+  const scCount = Math.max(0, input.extraSuitcaseCount || 0);
 
   if (tripType === 'valencia_tour') {
     const pkg: TourPackage = input.tourPackage === 'full_day' ? 'full_day' : 'half_day';
@@ -112,6 +118,10 @@ export function calculateQuotationPrice(
         ? pricing.valenciaFullDayDurationHours
         : pricing.valenciaHalfDayDurationHours;
 
+    const wheelchairSurcharge = wcCount > 0 ? roundCurrency(fixedTourPrice * 0.30 * wcCount) : 0;
+    const extraSuitcaseCharge = roundCurrency(scCount * 5);
+    const totalAmount = roundCurrency(fixedTourPrice + wheelchairSurcharge + extraSuitcaseCharge);
+
     return {
       outboundDistanceKm: 0,
       returnDistanceKm: 0,
@@ -120,9 +130,11 @@ export function calculateQuotationPrice(
       ratePerKm: 0,
       basePrice: fixedTourPrice,
       downtimeCharge: 0,
+      wheelchairSurcharge,
+      extraSuitcaseCharge,
       fixedTourPrice,
       tourDurationHours,
-      totalAmount: fixedTourPrice,
+      totalAmount,
     };
   }
 
@@ -131,6 +143,10 @@ export function calculateQuotationPrice(
   if (tripType === 'one_way') {
     const rate = roundCurrency(pricing.oneWayRatePerKm);
     const basePrice = roundCurrency(outboundKm * rate);
+    const wheelchairSurcharge = wcCount > 0 ? roundCurrency(basePrice * 0.30 * wcCount) : 0;
+    const extraSuitcaseCharge = roundCurrency(scCount * 5);
+    const totalAmount = roundCurrency(basePrice + wheelchairSurcharge + extraSuitcaseCharge);
+
     return {
       outboundDistanceKm: outboundKm,
       returnDistanceKm: 0,
@@ -139,9 +155,11 @@ export function calculateQuotationPrice(
       ratePerKm: rate,
       basePrice,
       downtimeCharge: 0,
+      wheelchairSurcharge,
+      extraSuitcaseCharge,
       fixedTourPrice: null,
       tourDurationHours: null,
-      totalAmount: basePrice,
+      totalAmount,
     };
   }
 
@@ -171,7 +189,9 @@ export function calculateQuotationPrice(
         : roundCurrency(effectiveVehicleFee);
   }
 
-  const totalAmount = roundCurrency(basePrice + downtimeCharge);
+  const wheelchairSurcharge = wcCount > 0 ? roundCurrency(basePrice * 0.30 * wcCount) : 0;
+  const extraSuitcaseCharge = roundCurrency(scCount * 5);
+  const totalAmount = roundCurrency(basePrice + downtimeCharge + wheelchairSurcharge + extraSuitcaseCharge);
 
   return {
     outboundDistanceKm: outboundKm,
@@ -181,6 +201,8 @@ export function calculateQuotationPrice(
     ratePerKm: rate,
     basePrice,
     downtimeCharge,
+    wheelchairSurcharge,
+    extraSuitcaseCharge,
     fixedTourPrice: null,
     tourDurationHours: null,
     totalAmount,

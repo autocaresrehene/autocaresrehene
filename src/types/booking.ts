@@ -77,6 +77,8 @@ export interface QuotationSnapshot {
   returnTime: string | null;
   passengers: number;
   luggageCount: number;
+  wheelchairCount: number;
+  extraSuitcaseCount: number;
   vehicleName: string;
   vehicleCategory: string;
   vehicleSeats: number;
@@ -87,6 +89,8 @@ export interface QuotationSnapshot {
   ratePerKm: number;
   basePrice: number;
   downtimeCharge: number;
+  wheelchairSurcharge: number;
+  extraSuitcaseCharge: number;
   downtimePricingMode: DowntimePricingMode;
   fixedTourPrice: number | null;
   totalAmount: number;
@@ -112,6 +116,8 @@ export interface BookingRecord {
   returnTime: string | null;
   passengers: number;
   luggageCount: number;
+  wheelchairCount: number;
+  extraSuitcaseCount: number;
   outboundDistanceKm: number;
   returnDistanceKm: number;
   totalDistanceKm: number;

@@ -95,6 +95,8 @@ export const bookings = pgTable('bookings', {
   returnTime: text('return_time'), // HH:MM
   passengers: integer('passengers').notNull(),
   luggageCount: integer('luggage_count').notNull().default(0),
+  wheelchairCount: integer('wheelchair_count').notNull().default(0),
+  extraSuitcaseCount: integer('extra_suitcase_count').notNull().default(0),
   outboundDistanceKm: numeric('outbound_distance_km', { precision: 10, scale: 2 })
     .notNull()
     .default('0.00'),

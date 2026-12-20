@@ -493,19 +493,36 @@ export async function generateQuotationPdfBuffer(
       }
     }
 
+    if (snapshot.wheelchairCount > 0) {
+      lineItems.push({
+        desc: lang === 'es' ? 'Recargo Silla de Ruedas (+30%)' : lang === 'fr' ? 'Supplément Fauteuil Roulant (+30%)' : 'Wheelchair User Surcharge (+30%)',
+        qty: `${snapshot.wheelchairCount} user(s)`,
+        rate: '30% fare',
+        amount: snapshot.wheelchairSurcharge || (snapshot.basePrice * 0.30 * snapshot.wheelchairCount),
+      });
+    }
+    if (snapshot.extraSuitcaseCount > 0) {
+      lineItems.push({
+        desc: lang === 'es' ? 'Maletas Extra (€5 / unidad)' : lang === 'fr' ? 'Bagages Supplémentaires (€5)' : 'Extra Suitcase (€5 each)',
+        qty: `${snapshot.extraSuitcaseCount} pc(s)`,
+        rate: '€5.00/pc',
+        amount: snapshot.extraSuitcaseCharge || (snapshot.extraSuitcaseCount * 5),
+      });
+    }
+
+    const rowH = lineItems.length > 2 ? 20 : 24;
     lineItems.forEach((item, idx) => {
-      const rowH = 24;
       if (idx % 2 === 1) {
         doc.rect(32, y, contentWidth, rowH).fill(lightBg);
       }
       doc.font(fontMedium).fontSize(8.5).fillColor(black);
-      doc.text(item.desc, 40, y + 7, { width: 220 });
-      doc.font(fontRegular).fillColor(charcoal).text(item.qty, 275, y + 7, { width: 90 });
-      doc.text(item.rate, 375, y + 7, { width: 70, align: 'right' });
+      doc.text(item.desc, 40, y + (rowH > 20 ? 7 : 5), { width: 220 });
+      doc.font(fontRegular).fillColor(charcoal).text(item.qty, 275, y + (rowH > 20 ? 7 : 5), { width: 90 });
+      doc.text(item.rate, 375, y + (rowH > 20 ? 7 : 5), { width: 70, align: 'right' });
       doc
         .font(fontBold)
         .fillColor(black)
-        .text(fmtEur(item.amount), 455, y + 7, {
+        .text(fmtEur(item.amount), 455, y + (rowH > 20 ? 7 : 5), {
           width: contentWidth - 423,
           align: 'right',
         });
@@ -548,11 +565,11 @@ export async function generateQuotationPdfBuffer(
 
     y += 3;
     doc.font(fontBold).fontSize(7).fillColor(orange).text(L.privacyTitle, 32, y);
-    y += 9;
-    doc.font(fontRegular).fontSize(5.8).fillColor(charcoal);
-    for (const para of L.privacyParagraphs.slice(0, 1)) {
-      doc.text(para, 32, y, { width: contentWidth, lineGap: 0.5 });
-      y += doc.heightOfString(para, { width: contentWidth, lineGap: 0.5 }) + 2;
+    y += 8;
+    doc.font(fontRegular).fontSize(5.2).fillColor(charcoal);
+    for (const para of L.privacyParagraphs) {
+      doc.text(para, 32, y, { width: contentWidth, lineGap: 0.2 });
+      y += doc.heightOfString(para, { width: contentWidth, lineGap: 0.2 }) + 2;
     }
 
     // Single page Footer & Compact Notice at exact bottom

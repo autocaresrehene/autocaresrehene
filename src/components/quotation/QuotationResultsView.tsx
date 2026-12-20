@@ -659,7 +659,23 @@ export const QuotationResultsView: React.FC<QuotationResultsViewProps> = ({
               <span className="text-sm font-bold text-white font-mono truncate">
                 AUTOCARES-REHENE-{quotation.reference}.pdf
               </span>
-              <div className="flex items-center gap-2 shrink-0">
+              <div className="flex items-center gap-3 shrink-0">
+                <div className="flex items-center gap-1 bg-black/40 p-1 rounded-xl border border-white/10">
+                  {(['en', 'fr', 'es'] as Language[]).map((lCode) => (
+                    <button
+                      key={lCode}
+                      type="button"
+                      onClick={() => setPdfLang(lCode)}
+                      className={`px-2.5 py-1 text-xs font-semibold rounded-lg transition-all uppercase cursor-pointer ${
+                        pdfLang === lCode
+                          ? 'bg-[#FF5C00] text-white shadow'
+                          : 'text-neutral-400 hover:text-white'
+                      }`}
+                    >
+                      {lCode}
+                    </button>
+                  ))}
+                </div>
                 <button
                   type="button"
                   onClick={() => void handleDownloadPdf()}
