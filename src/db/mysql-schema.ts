@@ -1,4 +1,13 @@
-import { mysqlTable, serial, varchar, text, int, decimal, boolean, timestamp } from 'drizzle-orm/mysql-core';
+import {
+  boolean,
+  decimal,
+  int,
+  mysqlTable,
+  serial,
+  text,
+  timestamp,
+  varchar,
+} from 'drizzle-orm/mysql-core';
 
 export const users = mysqlTable('users', {
   id: serial('id').primaryKey(),
@@ -9,7 +18,7 @@ export const users = mysqlTable('users', {
   role: varchar('role', { length: 50 }).notNull().default('owner'),
   mustChangePassword: boolean('must_change_password').notNull().default(false),
   createdAt: timestamp('created_at').defaultNow().notNull(),
-  updatedAt: timestamp('updated_at').defaultNow().notNull(),
+  updatedAt: timestamp('updated_at').defaultNow().onUpdateNow().notNull(),
 });
 
 export const customers = mysqlTable('customers', {
@@ -20,7 +29,7 @@ export const customers = mysqlTable('customers', {
   companyName: varchar('company_name', { length: 255 }),
   preferredLanguage: varchar('preferred_language', { length: 10 }).notNull().default('en'),
   createdAt: timestamp('created_at').defaultNow().notNull(),
-  updatedAt: timestamp('updated_at').defaultNow().notNull(),
+  updatedAt: timestamp('updated_at').defaultNow().onUpdateNow().notNull(),
 });
 
 export const vehicles = mysqlTable('vehicles', {
@@ -32,14 +41,14 @@ export const vehicles = mysqlTable('vehicles', {
   transmission: varchar('transmission', { length: 50 }),
   doors: int('doors'),
   description: text('description'),
-  features: text('features').notNull(),
-  mainPhoto: varchar('main_photo', { length: 255 }).notNull(),
-  photos: text('photos').notNull(),
+  features: text('features').notNull(), // JSON string array
+  mainPhoto: varchar('main_photo', { length: 500 }).notNull(),
+  photos: text('photos').notNull(), // JSON string array
   downtimeFee: decimal('downtime_fee', { precision: 10, scale: 2 }).notNull().default('400.00'),
   enabled: boolean('enabled').notNull().default(true),
   sortOrder: int('sort_order').notNull().default(0),
   createdAt: timestamp('created_at').defaultNow().notNull(),
-  updatedAt: timestamp('updated_at').defaultNow().notNull(),
+  updatedAt: timestamp('updated_at').defaultNow().onUpdateNow().notNull(),
 });
 
 export const pricingSettings = mysqlTable('pricing_settings', {
@@ -52,7 +61,7 @@ export const pricingSettings = mysqlTable('pricing_settings', {
   valenciaHalfDayPrice: decimal('valencia_half_day_price', { precision: 10, scale: 2 }).notNull().default('500.00'),
   valenciaFullDayDurationHours: int('valencia_full_day_duration_hours').notNull().default(10),
   valenciaFullDayPrice: decimal('valencia_full_day_price', { precision: 10, scale: 2 }).notNull().default('1000.00'),
-  updatedAt: timestamp('updated_at').defaultNow().notNull(),
+  updatedAt: timestamp('updated_at').defaultNow().onUpdateNow().notNull(),
 });
 
 export const bookings = mysqlTable('bookings', {
@@ -64,13 +73,15 @@ export const bookings = mysqlTable('bookings', {
   tourPackage: varchar('tour_package', { length: 50 }),
   departureLocation: text('departure_location').notNull(),
   destination: text('destination').notNull(),
-  intermediateStops: text('intermediate_stops'),
+  intermediateStops: text('intermediate_stops'), // JSON string array
   outboundDate: varchar('outbound_date', { length: 20 }).notNull(),
   outboundTime: varchar('outbound_time', { length: 10 }).notNull(),
   returnDate: varchar('return_date', { length: 20 }),
   returnTime: varchar('return_time', { length: 10 }),
   passengers: int('passengers').notNull(),
   luggageCount: int('luggage_count').notNull().default(0),
+  wheelchairCount: int('wheelchair_count').notNull().default(0),
+  extraSuitcaseCount: int('extra_suitcase_count').notNull().default(0),
   outboundDistanceKm: decimal('outbound_distance_km', { precision: 10, scale: 2 }).notNull().default('0.00'),
   returnDistanceKm: decimal('return_distance_km', { precision: 10, scale: 2 }).notNull().default('0.00'),
   totalDistanceKm: decimal('total_distance_km', { precision: 10, scale: 2 }).notNull().default('0.00'),
@@ -88,7 +99,7 @@ export const bookings = mysqlTable('bookings', {
   language: varchar('language', { length: 10 }).notNull().default('en'),
   routePolyline: text('route_polyline'),
   createdAt: timestamp('created_at').defaultNow().notNull(),
-  updatedAt: timestamp('updated_at').defaultNow().notNull(),
+  updatedAt: timestamp('updated_at').defaultNow().onUpdateNow().notNull(),
 });
 
 export const quotations = mysqlTable('quotations', {
@@ -96,12 +107,12 @@ export const quotations = mysqlTable('quotations', {
   bookingId: int('booking_id').notNull(),
   reference: varchar('reference', { length: 50 }).notNull().unique(),
   version: int('version').notNull().default(1),
-  snapshot: text('snapshot').notNull(),
+  snapshot: text('snapshot').notNull(), // JSON object string
   totalAmount: decimal('total_amount', { precision: 10, scale: 2 }).notNull(),
   currency: varchar('currency', { length: 10 }).notNull().default('EUR'),
   language: varchar('language', { length: 10 }).notNull().default('en'),
   createdAt: timestamp('created_at').defaultNow().notNull(),
-  updatedAt: timestamp('updated_at').defaultNow().notNull(),
+  updatedAt: timestamp('updated_at').defaultNow().onUpdateNow().notNull(),
 });
 
 export const vehicleAvailability = mysqlTable('vehicle_availability', {
@@ -125,3 +136,12 @@ export const emailLogs = mysqlTable('email_logs', {
   errorMessage: text('error_message'),
   sentAt: timestamp('sent_at').defaultNow().notNull(),
 });
+
+export type UserRow = typeof users.$inferSelect;
+export type CustomerRow = typeof customers.$inferSelect;
+export type VehicleRow = typeof vehicles.$inferSelect;
+export type PricingSettingsRow = typeof pricingSettings.$inferSelect;
+export type BookingRow = typeof bookings.$inferSelect;
+export type QuotationRow = typeof quotations.$inferSelect;
+export type VehicleAvailabilityRow = typeof vehicleAvailability.$inferSelect;
+export type EmailLogRow = typeof emailLogs.$inferSelect;

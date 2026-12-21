@@ -7,8 +7,8 @@ var __export = (target, all) => {
 // server.ts
 import "dotenv/config";
 import crypto3 from "node:crypto";
-import fs3 from "node:fs";
-import path3 from "node:path";
+import fs2 from "node:fs";
+import path2 from "node:path";
 import zlib from "node:zlib";
 import express from "express";
 import { createServer as createViteServer } from "vite";
@@ -16,504 +16,455 @@ import { and, count as count2, desc, eq as eq3, ne } from "drizzle-orm";
 import { z } from "zod";
 
 // src/db/index.ts
-import fs from "node:fs";
-import path from "node:path";
+import mysql from "mysql2/promise";
+import { drizzle } from "drizzle-orm/mysql2";
 
-// src/db/schema.ts
-var schema_exports = {};
-__export(schema_exports, {
+// src/db/mysql-schema.ts
+var mysql_schema_exports = {};
+__export(mysql_schema_exports, {
   bookings: () => bookings,
-  bookingsRelations: () => bookingsRelations,
   customers: () => customers,
-  customersRelations: () => customersRelations,
   emailLogs: () => emailLogs,
-  emailLogsRelations: () => emailLogsRelations,
   pricingSettings: () => pricingSettings,
   quotations: () => quotations,
-  quotationsRelations: () => quotationsRelations,
   users: () => users,
   vehicleAvailability: () => vehicleAvailability,
-  vehicleAvailabilityRelations: () => vehicleAvailabilityRelations,
-  vehicles: () => vehicles,
-  vehiclesRelations: () => vehiclesRelations
+  vehicles: () => vehicles
 });
-import { relations } from "drizzle-orm";
 import {
   boolean,
-  integer,
-  jsonb,
-  numeric,
-  pgTable,
+  decimal,
+  int,
+  mysqlTable,
   serial,
   text,
-  timestamp
-} from "drizzle-orm/pg-core";
-var users = pgTable("users", {
+  timestamp,
+  varchar
+} from "drizzle-orm/mysql-core";
+var users = mysqlTable("users", {
   id: serial("id").primaryKey(),
-  uid: text("uid").unique(),
-  email: text("email").notNull().unique(),
-  name: text("name"),
+  uid: varchar("uid", { length: 255 }),
+  email: varchar("email", { length: 255 }).notNull().unique(),
+  name: varchar("name", { length: 255 }),
   passwordHash: text("password_hash"),
-  role: text("role").notNull().default("owner"),
+  role: varchar("role", { length: 50 }).notNull().default("owner"),
   mustChangePassword: boolean("must_change_password").notNull().default(false),
   createdAt: timestamp("created_at").defaultNow().notNull(),
-  updatedAt: timestamp("updated_at").defaultNow().notNull()
+  updatedAt: timestamp("updated_at").defaultNow().onUpdateNow().notNull()
 });
-var customers = pgTable("customers", {
+var customers = mysqlTable("customers", {
   id: serial("id").primaryKey(),
-  fullName: text("full_name").notNull(),
-  email: text("email").notNull().unique(),
-  phone: text("phone").notNull(),
-  companyName: text("company_name"),
-  preferredLanguage: text("preferred_language").notNull().default("en"),
+  fullName: varchar("full_name", { length: 255 }).notNull(),
+  email: varchar("email", { length: 255 }).notNull().unique(),
+  phone: varchar("phone", { length: 50 }).notNull(),
+  companyName: varchar("company_name", { length: 255 }),
+  preferredLanguage: varchar("preferred_language", { length: 10 }).notNull().default("en"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
-  updatedAt: timestamp("updated_at").defaultNow().notNull()
+  updatedAt: timestamp("updated_at").defaultNow().onUpdateNow().notNull()
 });
-var vehicles = pgTable("vehicles", {
+var vehicles = mysqlTable("vehicles", {
   id: serial("id").primaryKey(),
-  name: text("name").notNull(),
-  category: text("category").notNull(),
-  seats: integer("seats").notNull(),
-  luggageCapacity: integer("luggage_capacity"),
-  transmission: text("transmission"),
-  doors: integer("doors"),
+  name: varchar("name", { length: 255 }).notNull(),
+  category: varchar("category", { length: 100 }).notNull(),
+  seats: int("seats").notNull(),
+  luggageCapacity: int("luggage_capacity"),
+  transmission: varchar("transmission", { length: 50 }),
+  doors: int("doors"),
   description: text("description"),
-  features: jsonb("features").$type().notNull().default([]),
-  mainPhoto: text("main_photo").notNull(),
-  photos: jsonb("photos").$type().notNull().default([]),
-  downtimeFee: numeric("downtime_fee", { precision: 10, scale: 2 }).notNull().default("400.00"),
+  features: text("features").notNull(),
+  // JSON string array
+  mainPhoto: varchar("main_photo", { length: 500 }).notNull(),
+  photos: text("photos").notNull(),
+  // JSON string array
+  downtimeFee: decimal("downtime_fee", { precision: 10, scale: 2 }).notNull().default("400.00"),
   enabled: boolean("enabled").notNull().default(true),
-  sortOrder: integer("sort_order").notNull().default(0),
+  sortOrder: int("sort_order").notNull().default(0),
   createdAt: timestamp("created_at").defaultNow().notNull(),
-  updatedAt: timestamp("updated_at").defaultNow().notNull()
+  updatedAt: timestamp("updated_at").defaultNow().onUpdateNow().notNull()
 });
-var pricingSettings = pgTable("pricing_settings", {
+var pricingSettings = mysqlTable("pricing_settings", {
   id: serial("id").primaryKey(),
-  oneWayRatePerKm: numeric("one_way_rate_per_km", { precision: 10, scale: 2 }).notNull().default("3.00"),
-  returnRatePerKm: numeric("return_rate_per_km", { precision: 10, scale: 2 }).notNull().default("1.50"),
-  defaultDowntimeFee: numeric("default_downtime_fee", { precision: 10, scale: 2 }).notNull().default("400.00"),
-  downtimePricingMode: text("downtime_pricing_mode").notNull().default("fixed"),
-  // 'fixed' | 'per_idle_day'
-  valenciaHalfDayDurationHours: integer("valencia_half_day_duration_hours").notNull().default(5),
-  valenciaHalfDayPrice: numeric("valencia_half_day_price", { precision: 10, scale: 2 }).notNull().default("500.00"),
-  valenciaFullDayDurationHours: integer("valencia_full_day_duration_hours").notNull().default(10),
-  valenciaFullDayPrice: numeric("valencia_full_day_price", { precision: 10, scale: 2 }).notNull().default("1000.00"),
-  updatedAt: timestamp("updated_at").defaultNow().notNull()
+  oneWayRatePerKm: decimal("one_way_rate_per_km", { precision: 10, scale: 2 }).notNull().default("3.00"),
+  returnRatePerKm: decimal("return_rate_per_km", { precision: 10, scale: 2 }).notNull().default("1.50"),
+  defaultDowntimeFee: decimal("default_downtime_fee", { precision: 10, scale: 2 }).notNull().default("400.00"),
+  downtimePricingMode: varchar("downtime_pricing_mode", { length: 50 }).notNull().default("fixed"),
+  valenciaHalfDayDurationHours: int("valencia_half_day_duration_hours").notNull().default(5),
+  valenciaHalfDayPrice: decimal("valencia_half_day_price", { precision: 10, scale: 2 }).notNull().default("500.00"),
+  valenciaFullDayDurationHours: int("valencia_full_day_duration_hours").notNull().default(10),
+  valenciaFullDayPrice: decimal("valencia_full_day_price", { precision: 10, scale: 2 }).notNull().default("1000.00"),
+  updatedAt: timestamp("updated_at").defaultNow().onUpdateNow().notNull()
 });
-var bookings = pgTable("bookings", {
+var bookings = mysqlTable("bookings", {
   id: serial("id").primaryKey(),
-  reference: text("reference").notNull().unique(),
-  customerId: integer("customer_id").references(() => customers.id).notNull(),
-  vehicleId: integer("vehicle_id").references(() => vehicles.id).notNull(),
-  tripType: text("trip_type").notNull(),
-  // 'one_way' | 'return' | 'valencia_tour'
-  tourPackage: text("tour_package"),
-  // 'half_day' | 'full_day' | null
+  reference: varchar("reference", { length: 50 }).notNull().unique(),
+  customerId: int("customer_id").notNull(),
+  vehicleId: int("vehicle_id").notNull(),
+  tripType: varchar("trip_type", { length: 50 }).notNull(),
+  tourPackage: varchar("tour_package", { length: 50 }),
   departureLocation: text("departure_location").notNull(),
   destination: text("destination").notNull(),
-  intermediateStops: jsonb("intermediate_stops").$type().notNull().default([]),
-  outboundDate: text("outbound_date").notNull(),
-  // YYYY-MM-DD
-  outboundTime: text("outbound_time").notNull(),
-  // HH:MM
-  returnDate: text("return_date"),
-  // YYYY-MM-DD
-  returnTime: text("return_time"),
-  // HH:MM
-  passengers: integer("passengers").notNull(),
-  luggageCount: integer("luggage_count").notNull().default(0),
-  outboundDistanceKm: numeric("outbound_distance_km", { precision: 10, scale: 2 }).notNull().default("0.00"),
-  returnDistanceKm: numeric("return_distance_km", { precision: 10, scale: 2 }).notNull().default("0.00"),
-  totalDistanceKm: numeric("total_distance_km", { precision: 10, scale: 2 }).notNull().default("0.00"),
-  idleDays: integer("idle_days").notNull().default(0),
-  ratePerKm: numeric("rate_per_km", { precision: 10, scale: 2 }).notNull().default("0.00"),
-  basePrice: numeric("base_price", { precision: 10, scale: 2 }).notNull().default("0.00"),
-  downtimeCharge: numeric("downtime_charge", { precision: 10, scale: 2 }).notNull().default("0.00"),
-  downtimeOverride: numeric("downtime_override", { precision: 10, scale: 2 }),
-  fixedTourPrice: numeric("fixed_tour_price", { precision: 10, scale: 2 }),
-  tourDurationHours: integer("tour_duration_hours"),
-  totalAmount: numeric("total_amount", { precision: 10, scale: 2 }).notNull().default("0.00"),
-  currency: text("currency").notNull().default("EUR"),
-  status: text("status").notNull().default("new"),
-  // 'new' | 'pending' | 'quotation_sent' | 'confirmed' | 'completed' | 'cancelled'
+  intermediateStops: text("intermediate_stops"),
+  // JSON string array
+  outboundDate: varchar("outbound_date", { length: 20 }).notNull(),
+  outboundTime: varchar("outbound_time", { length: 10 }).notNull(),
+  returnDate: varchar("return_date", { length: 20 }),
+  returnTime: varchar("return_time", { length: 10 }),
+  passengers: int("passengers").notNull(),
+  luggageCount: int("luggage_count").notNull().default(0),
+  wheelchairCount: int("wheelchair_count").notNull().default(0),
+  extraSuitcaseCount: int("extra_suitcase_count").notNull().default(0),
+  outboundDistanceKm: decimal("outbound_distance_km", { precision: 10, scale: 2 }).notNull().default("0.00"),
+  returnDistanceKm: decimal("return_distance_km", { precision: 10, scale: 2 }).notNull().default("0.00"),
+  totalDistanceKm: decimal("total_distance_km", { precision: 10, scale: 2 }).notNull().default("0.00"),
+  idleDays: int("idle_days").notNull().default(0),
+  ratePerKm: decimal("rate_per_km", { precision: 10, scale: 2 }).notNull().default("0.00"),
+  basePrice: decimal("base_price", { precision: 10, scale: 2 }).notNull().default("0.00"),
+  downtimeCharge: decimal("downtime_charge", { precision: 10, scale: 2 }).notNull().default("0.00"),
+  downtimeOverride: decimal("downtime_override", { precision: 10, scale: 2 }),
+  fixedTourPrice: decimal("fixed_tour_price", { precision: 10, scale: 2 }),
+  tourDurationHours: int("tour_duration_hours"),
+  totalAmount: decimal("total_amount", { precision: 10, scale: 2 }).notNull().default("0.00"),
+  currency: varchar("currency", { length: 10 }).notNull().default("EUR"),
+  status: varchar("status", { length: 50 }).notNull().default("new"),
   comments: text("comments"),
-  language: text("language").notNull().default("en"),
+  language: varchar("language", { length: 10 }).notNull().default("en"),
   routePolyline: text("route_polyline"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
-  updatedAt: timestamp("updated_at").defaultNow().notNull()
+  updatedAt: timestamp("updated_at").defaultNow().onUpdateNow().notNull()
 });
-var quotations = pgTable("quotations", {
+var quotations = mysqlTable("quotations", {
   id: serial("id").primaryKey(),
-  bookingId: integer("booking_id").references(() => bookings.id, { onDelete: "cascade" }).notNull(),
-  reference: text("reference").notNull().unique(),
-  version: integer("version").notNull().default(1),
-  snapshot: jsonb("snapshot").$type().notNull(),
-  totalAmount: numeric("total_amount", { precision: 10, scale: 2 }).notNull(),
-  currency: text("currency").notNull().default("EUR"),
-  language: text("language").notNull().default("en"),
+  bookingId: int("booking_id").notNull(),
+  reference: varchar("reference", { length: 50 }).notNull().unique(),
+  version: int("version").notNull().default(1),
+  snapshot: text("snapshot").notNull(),
+  // JSON object string
+  totalAmount: decimal("total_amount", { precision: 10, scale: 2 }).notNull(),
+  currency: varchar("currency", { length: 10 }).notNull().default("EUR"),
+  language: varchar("language", { length: 10 }).notNull().default("en"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
-  updatedAt: timestamp("updated_at").defaultNow().notNull()
+  updatedAt: timestamp("updated_at").defaultNow().onUpdateNow().notNull()
 });
-var vehicleAvailability = pgTable("vehicle_availability", {
+var vehicleAvailability = mysqlTable("vehicle_availability", {
   id: serial("id").primaryKey(),
-  vehicleId: integer("vehicle_id").references(() => vehicles.id, { onDelete: "cascade" }).notNull(),
-  startDate: text("start_date").notNull(),
-  // YYYY-MM-DD
-  endDate: text("end_date").notNull(),
-  // YYYY-MM-DD
-  reason: text("reason").notNull().default("manual_block"),
-  // 'manual_block' | 'maintenance' | 'booking'
-  bookingId: integer("booking_id").references(() => bookings.id, { onDelete: "cascade" }),
+  vehicleId: int("vehicle_id").notNull(),
+  startDate: varchar("start_date", { length: 20 }).notNull(),
+  endDate: varchar("end_date", { length: 20 }).notNull(),
+  reason: varchar("reason", { length: 50 }).notNull().default("manual_block"),
+  bookingId: int("booking_id"),
   notes: text("notes"),
   createdAt: timestamp("created_at").defaultNow().notNull()
 });
-var emailLogs = pgTable("email_logs", {
+var emailLogs = mysqlTable("email_logs", {
   id: serial("id").primaryKey(),
-  bookingId: integer("booking_id").references(() => bookings.id, { onDelete: "cascade" }).notNull(),
-  quotationReference: text("quotation_reference").notNull(),
+  bookingId: int("booking_id").notNull(),
+  quotationReference: varchar("quotation_reference", { length: 50 }).notNull(),
   recipientEmail: text("recipient_email").notNull(),
-  subject: text("subject").notNull(),
-  status: text("status").notNull(),
-  // 'sent' | 'queued_no_smtp' | 'failed'
+  subject: varchar("subject", { length: 255 }).notNull(),
+  status: varchar("status", { length: 50 }).notNull(),
   errorMessage: text("error_message"),
   sentAt: timestamp("sent_at").defaultNow().notNull()
 });
-var customersRelations = relations(customers, ({ many }) => ({
-  bookings: many(bookings)
-}));
-var vehiclesRelations = relations(vehicles, ({ many }) => ({
-  bookings: many(bookings),
-  availabilityBlocks: many(vehicleAvailability)
-}));
-var bookingsRelations = relations(bookings, ({ one, many }) => ({
-  customer: one(customers, {
-    fields: [bookings.customerId],
-    references: [customers.id]
-  }),
-  vehicle: one(vehicles, {
-    fields: [bookings.vehicleId],
-    references: [vehicles.id]
-  }),
-  quotations: many(quotations),
-  emailLogs: many(emailLogs)
-}));
-var quotationsRelations = relations(quotations, ({ one }) => ({
-  booking: one(bookings, {
-    fields: [quotations.bookingId],
-    references: [bookings.id]
-  })
-}));
-var vehicleAvailabilityRelations = relations(vehicleAvailability, ({ one }) => ({
-  vehicle: one(vehicles, {
-    fields: [vehicleAvailability.vehicleId],
-    references: [vehicles.id]
-  }),
-  booking: one(bookings, {
-    fields: [vehicleAvailability.bookingId],
-    references: [bookings.id]
-  })
-}));
-var emailLogsRelations = relations(emailLogs, ({ one }) => ({
-  booking: one(bookings, {
-    fields: [emailLogs.bookingId],
-    references: [bookings.id]
-  })
-}));
 
 // src/db/index.ts
-import mysql from "mysql2/promise";
+var poolInstance = null;
 var dbInstance = null;
-var activeSchema = schema_exports;
-var fallbackUsers = { name: "users" };
-var fallbackCustomers = { name: "customers" };
-var fallbackVehicles = { name: "vehicles" };
-var fallbackPricingSettings = { name: "pricing_settings" };
-var fallbackBookings = { name: "bookings" };
-var fallbackQuotations = { name: "quotations" };
-var fallbackVehicleAvailability = { name: "vehicle_availability" };
-var fallbackEmailLogs = { name: "email_logs" };
-var JsonQueryBuilder = class {
-  constructor(tableName, operation) {
-    this.selectFields = null;
-    this.insertData = null;
-    this.updateData = null;
-    this.conflictOpts = null;
-    this.whereFn = null;
-    this.limitVal = null;
-    this.tableName = tableName;
-    this.operation = operation;
+var schemaReadyPromise = null;
+function requireMysqlConfig() {
+  const host = process.env["SQL_HOST"]?.trim();
+  const user = process.env["SQL_USER"]?.trim();
+  const password = process.env["SQL_PASSWORD"] ?? "";
+  const database = process.env["SQL_DB_NAME"]?.trim();
+  const port = Number(process.env["SQL_PORT"] || 3306);
+  if (!host || !user || !database) {
+    throw new Error(
+      "MySQL database configuration is missing. Set SQL_HOST, SQL_USER, SQL_PASSWORD, and SQL_DB_NAME (and optionally SQL_PORT) in your environment."
+    );
   }
-  from(tableObj) {
-    this.tableName = tableObj?.name || this.tableName;
-    return this;
+  return { host, user, password, database, port };
+}
+function getPool() {
+  if (poolInstance) return poolInstance;
+  const cfg = requireMysqlConfig();
+  poolInstance = mysql.createPool({
+    host: cfg.host,
+    user: cfg.user,
+    password: cfg.password,
+    database: cfg.database,
+    port: cfg.port,
+    waitForConnections: true,
+    connectionLimit: Number(process.env["SQL_POOL_LIMIT"] || 10),
+    queueLimit: 0,
+    connectTimeout: 1e4,
+    enableKeepAlive: true,
+    keepAliveInitialDelay: 1e4,
+    charset: "utf8mb4",
+    timezone: "Z"
+  });
+  return poolInstance;
+}
+function getDb() {
+  if (dbInstance) return dbInstance;
+  dbInstance = drizzle(getPool(), { schema: mysql_schema_exports, mode: "default" });
+  return dbInstance;
+}
+var db = new Proxy({}, {
+  get(_target, prop, receiver) {
+    const realDb = getDb();
+    const value = Reflect.get(realDb, prop, receiver);
+    return typeof value === "function" ? value.bind(realDb) : value;
   }
-  values(data) {
-    this.insertData = data;
-    return this;
+});
+async function ensureColumnExists(pool, tableName, columnName, columnDefinitionSql) {
+  const [rows] = await pool.query(
+    `SELECT 1 FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COLUMN_NAME = ? LIMIT 1`,
+    [tableName, columnName]
+  );
+  if (rows.length === 0) {
+    await pool.query(
+      `ALTER TABLE \`${tableName}\` ADD COLUMN \`${columnName}\` ${columnDefinitionSql}`
+    );
+    console.log(`[db] Added missing column ${tableName}.${columnName}`);
   }
-  set(data) {
-    this.updateData = data;
-    return this;
+}
+async function ensureIndexExists(pool, tableName, indexName, indexColumnsSql) {
+  const [rows] = await pool.query(
+    `SELECT 1 FROM INFORMATION_SCHEMA.STATISTICS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND INDEX_NAME = ? LIMIT 1`,
+    [tableName, indexName]
+  );
+  if (rows.length === 0) {
+    await pool.query(
+      `CREATE INDEX \`${indexName}\` ON \`${tableName}\` (${indexColumnsSql})`
+    );
   }
-  onConflictDoUpdate(opts) {
-    this.conflictOpts = opts;
-    return this;
+}
+function ensureMysqlSchemaReady() {
+  if (!schemaReadyPromise) {
+    schemaReadyPromise = (async () => {
+      const pool = getPool();
+      await pool.query("SELECT 1");
+      await pool.query(`
+        CREATE TABLE IF NOT EXISTS \`users\` (
+          \`id\` INT NOT NULL AUTO_INCREMENT,
+          \`uid\` VARCHAR(255) DEFAULT NULL,
+          \`email\` VARCHAR(255) NOT NULL,
+          \`name\` VARCHAR(255) DEFAULT NULL,
+          \`password_hash\` TEXT DEFAULT NULL,
+          \`role\` VARCHAR(50) NOT NULL DEFAULT 'owner',
+          \`must_change_password\` BOOLEAN NOT NULL DEFAULT FALSE,
+          \`created_at\` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          \`updated_at\` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+          PRIMARY KEY (\`id\`),
+          UNIQUE KEY \`users_email_unique\` (\`email\`)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+      `);
+      await pool.query(`
+        CREATE TABLE IF NOT EXISTS \`customers\` (
+          \`id\` INT NOT NULL AUTO_INCREMENT,
+          \`full_name\` VARCHAR(255) NOT NULL,
+          \`email\` VARCHAR(255) NOT NULL,
+          \`phone\` VARCHAR(50) NOT NULL,
+          \`company_name\` VARCHAR(255) DEFAULT NULL,
+          \`preferred_language\` VARCHAR(10) NOT NULL DEFAULT 'en',
+          \`created_at\` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          \`updated_at\` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+          PRIMARY KEY (\`id\`),
+          UNIQUE KEY \`customers_email_unique\` (\`email\`)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+      `);
+      await pool.query(`
+        CREATE TABLE IF NOT EXISTS \`vehicles\` (
+          \`id\` INT NOT NULL AUTO_INCREMENT,
+          \`name\` VARCHAR(255) NOT NULL,
+          \`category\` VARCHAR(100) NOT NULL,
+          \`seats\` INT NOT NULL,
+          \`luggage_capacity\` INT DEFAULT NULL,
+          \`transmission\` VARCHAR(50) DEFAULT NULL,
+          \`doors\` INT DEFAULT NULL,
+          \`description\` TEXT DEFAULT NULL,
+          \`features\` TEXT NOT NULL,
+          \`main_photo\` VARCHAR(500) NOT NULL,
+          \`photos\` TEXT NOT NULL,
+          \`downtime_fee\` DECIMAL(10, 2) NOT NULL DEFAULT 400.00,
+          \`enabled\` BOOLEAN NOT NULL DEFAULT TRUE,
+          \`sort_order\` INT NOT NULL DEFAULT 0,
+          \`created_at\` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          \`updated_at\` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+          PRIMARY KEY (\`id\`)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+      `);
+      await pool.query(`
+        CREATE TABLE IF NOT EXISTS \`pricing_settings\` (
+          \`id\` INT NOT NULL AUTO_INCREMENT,
+          \`one_way_rate_per_km\` DECIMAL(10, 2) NOT NULL DEFAULT 3.00,
+          \`return_rate_per_km\` DECIMAL(10, 2) NOT NULL DEFAULT 1.50,
+          \`default_downtime_fee\` DECIMAL(10, 2) NOT NULL DEFAULT 400.00,
+          \`downtime_pricing_mode\` VARCHAR(50) NOT NULL DEFAULT 'fixed',
+          \`valencia_half_day_duration_hours\` INT NOT NULL DEFAULT 5,
+          \`valencia_half_day_price\` DECIMAL(10, 2) NOT NULL DEFAULT 500.00,
+          \`valencia_full_day_duration_hours\` INT NOT NULL DEFAULT 10,
+          \`valencia_full_day_price\` DECIMAL(10, 2) NOT NULL DEFAULT 1000.00,
+          \`updated_at\` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+          PRIMARY KEY (\`id\`)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+      `);
+      await pool.query(`
+        CREATE TABLE IF NOT EXISTS \`bookings\` (
+          \`id\` INT NOT NULL AUTO_INCREMENT,
+          \`reference\` VARCHAR(50) NOT NULL,
+          \`customer_id\` INT NOT NULL,
+          \`vehicle_id\` INT NOT NULL,
+          \`trip_type\` VARCHAR(50) NOT NULL,
+          \`tour_package\` VARCHAR(50) DEFAULT NULL,
+          \`departure_location\` TEXT NOT NULL,
+          \`destination\` TEXT NOT NULL,
+          \`intermediate_stops\` TEXT DEFAULT NULL,
+          \`outbound_date\` VARCHAR(20) NOT NULL,
+          \`outbound_time\` VARCHAR(10) NOT NULL,
+          \`return_date\` VARCHAR(20) DEFAULT NULL,
+          \`return_time\` VARCHAR(10) DEFAULT NULL,
+          \`passengers\` INT NOT NULL,
+          \`luggage_count\` INT NOT NULL DEFAULT 0,
+          \`wheelchair_count\` INT NOT NULL DEFAULT 0,
+          \`extra_suitcase_count\` INT NOT NULL DEFAULT 0,
+          \`outbound_distance_km\` DECIMAL(10, 2) NOT NULL DEFAULT 0.00,
+          \`return_distance_km\` DECIMAL(10, 2) NOT NULL DEFAULT 0.00,
+          \`total_distance_km\` DECIMAL(10, 2) NOT NULL DEFAULT 0.00,
+          \`idle_days\` INT NOT NULL DEFAULT 0,
+          \`rate_per_km\` DECIMAL(10, 2) NOT NULL DEFAULT 0.00,
+          \`base_price\` DECIMAL(10, 2) NOT NULL DEFAULT 0.00,
+          \`downtime_charge\` DECIMAL(10, 2) NOT NULL DEFAULT 0.00,
+          \`downtime_override\` DECIMAL(10, 2) DEFAULT NULL,
+          \`fixed_tour_price\` DECIMAL(10, 2) DEFAULT NULL,
+          \`tour_duration_hours\` INT DEFAULT NULL,
+          \`total_amount\` DECIMAL(10, 2) NOT NULL DEFAULT 0.00,
+          \`currency\` VARCHAR(10) NOT NULL DEFAULT 'EUR',
+          \`status\` VARCHAR(50) NOT NULL DEFAULT 'new',
+          \`comments\` TEXT DEFAULT NULL,
+          \`language\` VARCHAR(10) NOT NULL DEFAULT 'en',
+          \`route_polyline\` MEDIUMTEXT DEFAULT NULL,
+          \`created_at\` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          \`updated_at\` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+          PRIMARY KEY (\`id\`),
+          UNIQUE KEY \`bookings_reference_unique\` (\`reference\`),
+          CONSTRAINT \`fk_bookings_customer\` FOREIGN KEY (\`customer_id\`) REFERENCES \`customers\` (\`id\`),
+          CONSTRAINT \`fk_bookings_vehicle\` FOREIGN KEY (\`vehicle_id\`) REFERENCES \`vehicles\` (\`id\`)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+      `);
+      await pool.query(`
+        CREATE TABLE IF NOT EXISTS \`quotations\` (
+          \`id\` INT NOT NULL AUTO_INCREMENT,
+          \`booking_id\` INT NOT NULL,
+          \`reference\` VARCHAR(50) NOT NULL,
+          \`version\` INT NOT NULL DEFAULT 1,
+          \`snapshot\` MEDIUMTEXT NOT NULL,
+          \`total_amount\` DECIMAL(10, 2) NOT NULL,
+          \`currency\` VARCHAR(10) NOT NULL DEFAULT 'EUR',
+          \`language\` VARCHAR(10) NOT NULL DEFAULT 'en',
+          \`created_at\` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          \`updated_at\` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+          PRIMARY KEY (\`id\`),
+          UNIQUE KEY \`quotations_reference_unique\` (\`reference\`),
+          CONSTRAINT \`fk_quotations_booking\` FOREIGN KEY (\`booking_id\`) REFERENCES \`bookings\` (\`id\`) ON DELETE CASCADE
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+      `);
+      await pool.query(`
+        CREATE TABLE IF NOT EXISTS \`vehicle_availability\` (
+          \`id\` INT NOT NULL AUTO_INCREMENT,
+          \`vehicle_id\` INT NOT NULL,
+          \`start_date\` VARCHAR(20) NOT NULL,
+          \`end_date\` VARCHAR(20) NOT NULL,
+          \`reason\` VARCHAR(50) NOT NULL DEFAULT 'manual_block',
+          \`booking_id\` INT DEFAULT NULL,
+          \`notes\` TEXT DEFAULT NULL,
+          \`created_at\` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          PRIMARY KEY (\`id\`),
+          CONSTRAINT \`fk_availability_vehicle\` FOREIGN KEY (\`vehicle_id\`) REFERENCES \`vehicles\` (\`id\`) ON DELETE CASCADE,
+          CONSTRAINT \`fk_availability_booking\` FOREIGN KEY (\`booking_id\`) REFERENCES \`bookings\` (\`id\`) ON DELETE CASCADE
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+      `);
+      await pool.query(`
+        CREATE TABLE IF NOT EXISTS \`email_logs\` (
+          \`id\` INT NOT NULL AUTO_INCREMENT,
+          \`booking_id\` INT NOT NULL,
+          \`quotation_reference\` VARCHAR(50) NOT NULL,
+          \`recipient_email\` TEXT NOT NULL,
+          \`subject\` VARCHAR(255) NOT NULL,
+          \`status\` VARCHAR(50) NOT NULL,
+          \`error_message\` TEXT DEFAULT NULL,
+          \`sent_at\` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          PRIMARY KEY (\`id\`),
+          CONSTRAINT \`fk_email_logs_booking\` FOREIGN KEY (\`booking_id\`) REFERENCES \`bookings\` (\`id\`) ON DELETE CASCADE
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+      `);
+      await ensureColumnExists(pool, "bookings", "wheelchair_count", "INT NOT NULL DEFAULT 0 AFTER `luggage_count`");
+      await ensureColumnExists(pool, "bookings", "extra_suitcase_count", "INT NOT NULL DEFAULT 0 AFTER `wheelchair_count`");
+      await ensureColumnExists(pool, "users", "uid", "VARCHAR(255) DEFAULT NULL AFTER `id`");
+      await ensureColumnExists(pool, "users", "must_change_password", "BOOLEAN NOT NULL DEFAULT FALSE AFTER `role`");
+      await ensureIndexExists(pool, "bookings", "idx_bookings_customer_id", "`customer_id`");
+      await ensureIndexExists(pool, "bookings", "idx_bookings_vehicle_id", "`vehicle_id`");
+      await ensureIndexExists(pool, "bookings", "idx_bookings_status_created", "`status`, `created_at`");
+      await ensureIndexExists(pool, "vehicle_availability", "idx_availability_vehicle_dates", "`vehicle_id`, `start_date`, `end_date`");
+      await ensureIndexExists(pool, "email_logs", "idx_email_logs_booking_id", "`booking_id`");
+    })().catch((err) => {
+      schemaReadyPromise = null;
+      throw err;
+    });
   }
-  returning() {
-    return this;
+  return schemaReadyPromise;
+}
+async function closeDatabasePool() {
+  if (poolInstance) {
+    const p = poolInstance;
+    poolInstance = null;
+    dbInstance = null;
+    schemaReadyPromise = null;
+    await p.end();
   }
-  where(fnOrCondition) {
-    this.whereFn = fnOrCondition;
-    return this;
+}
+function parseJsonStringArray(value) {
+  if (Array.isArray(value)) {
+    return value.filter((item) => typeof item === "string");
   }
-  limit(n) {
-    this.limitVal = n;
-    return this;
-  }
-  orderBy(_expr) {
-    return this;
-  }
-  then(resolve, reject) {
+  if (typeof value === "string" && value.trim()) {
     try {
-      const res = jsonDbStore.execute(this);
-      resolve(res);
-    } catch (err) {
-      console.error("JsonQueryBuilder execution error:", err);
-      resolve(this.operation === "select" ? [] : this.operation === "insert" ? [this.insertData] : 0);
-    }
-  }
-};
-var JsonDbStore = class {
-  constructor() {
-    this.data = {};
-    const dataDir = path.resolve(process.cwd(), "data");
-    if (!fs.existsSync(dataDir)) {
-      try {
-        fs.mkdirSync(dataDir, { recursive: true });
-      } catch {
-      }
-    }
-    this.filePath = path.resolve(dataDir, "app.json");
-    this.load();
-  }
-  load() {
-    try {
-      if (fs.existsSync(this.filePath)) {
-        const raw = fs.readFileSync(this.filePath, "utf8");
-        this.data = JSON.parse(raw);
+      const parsed = JSON.parse(value);
+      if (Array.isArray(parsed)) {
+        return parsed.filter((item) => typeof item === "string");
       }
     } catch {
-      this.data = {};
-    }
-    const tables = ["users", "customers", "vehicles", "pricing_settings", "bookings", "quotations", "vehicle_availability", "email_logs"];
-    for (const t of tables) {
-      if (!Array.isArray(this.data[t])) {
-        this.data[t] = [];
-      }
+      return [];
     }
   }
-  save() {
-    try {
-      fs.writeFileSync(this.filePath, JSON.stringify(this.data, null, 2), "utf8");
-    } catch (err) {
-      console.error("Failed to save JSON DB:", err);
-    }
-  }
-  select(fields) {
-    return {
-      from: (tableObj) => {
-        const name = tableObj?.name || "unknown";
-        const qb = new JsonQueryBuilder(name, "select");
-        qb["selectFields"] = fields;
-        return qb;
-      }
-    };
-  }
-  insert(tableObj) {
-    const name = tableObj?.name || "unknown";
-    return new JsonQueryBuilder(name, "insert");
-  }
-  update(tableObj) {
-    const name = tableObj?.name || "unknown";
-    return new JsonQueryBuilder(name, "update");
-  }
-  delete(tableObj) {
-    const name = tableObj?.name || "unknown";
-    return new JsonQueryBuilder(name, "delete");
-  }
-  execute(qb) {
-    this.load();
-    const table = this.data[qb["tableName"]] || [];
-    if (qb["operation"] === "select") {
-      let rows = [...table];
-      if (qb["whereFn"]) {
-        if (typeof qb["whereFn"] === "function") {
-          rows = rows.filter(qb["whereFn"]);
-        }
-      }
-      if (qb["selectFields"] && typeof qb["selectFields"] === "object") {
-        if ("value" in qb["selectFields"]) {
-          return [{ value: rows.length }];
-        }
-      }
-      if (qb["limitVal"] !== null) {
-        rows = rows.slice(0, qb["limitVal"]);
-      }
-      return rows;
-    }
-    if (qb["operation"] === "insert") {
-      const items = Array.isArray(qb["insertData"]) ? qb["insertData"] : [qb["insertData"]];
-      const inserted = [];
-      for (const item of items) {
-        if (qb["conflictOpts"] && qb["tableName"] === "customers" && item.email) {
-          const existingIdx = table.findIndex((r) => r.email?.toLowerCase() === item.email.toLowerCase());
-          if (existingIdx !== -1) {
-            const updated = {
-              ...table[existingIdx],
-              ...qb["conflictOpts"].set,
-              updatedAt: (/* @__PURE__ */ new Date()).toISOString()
-            };
-            table[existingIdx] = updated;
-            inserted.push(updated);
-            continue;
-          }
-        }
-        const newItem = {
-          id: table.length > 0 ? Math.max(...table.map((r) => r.id || 0)) + 1 : 1,
-          createdAt: (/* @__PURE__ */ new Date()).toISOString(),
-          updatedAt: (/* @__PURE__ */ new Date()).toISOString(),
-          ...item
-        };
-        table.push(newItem);
-        inserted.push(newItem);
-      }
-      this.data[qb["tableName"]] = table;
-      this.save();
-      return inserted;
-    }
-    if (qb["operation"] === "update") {
-      let count3 = 0;
-      const updatedRows = [];
-      for (let i = 0; i < table.length; i++) {
-        const row = table[i];
-        if (!qb["whereFn"] || typeof qb["whereFn"] === "function" && qb["whereFn"](row)) {
-          const updated = { ...row, ...qb["updateData"], updatedAt: (/* @__PURE__ */ new Date()).toISOString() };
-          table[i] = updated;
-          updatedRows.push(updated);
-          count3++;
-        }
-      }
-      this.data[qb["tableName"]] = table;
-      this.save();
-      return updatedRows.length > 0 ? updatedRows : count3;
-    }
-    if (qb["operation"] === "delete") {
-      const initialLen = table.length;
-      const filtered = table.filter((row) => {
-        if (!qb["whereFn"]) return false;
-        if (typeof qb["whereFn"] === "function") {
-          return !qb["whereFn"](row);
-        }
-        return true;
-      });
-      this.data[qb["tableName"]] = filtered;
-      this.save();
-      return initialLen - filtered.length;
-    }
-    return [];
-  }
-};
-var jsonDbStore = new JsonDbStore();
-var MysqlDirectWrapper = class {
-  constructor(pool) {
-    this.pool = pool;
-  }
-  select(fields) {
-    return jsonDbStore.select(fields);
-  }
-  insert(tableObj) {
-    return jsonDbStore.insert(tableObj);
-  }
-  update(tableObj) {
-    return jsonDbStore.update(tableObj);
-  }
-  delete(tableObj) {
-    return jsonDbStore.delete(tableObj);
-  }
-};
-function getDatabase() {
-  if (dbInstance) return { db: dbInstance, schema: activeSchema };
-  const sqlHost = process.env["SQL_HOST"]?.trim();
-  if (sqlHost) {
-    try {
-      const pool = mysql.createPool({
-        host: sqlHost,
-        user: process.env["SQL_USER"] || "root",
-        password: process.env["SQL_PASSWORD"] || "",
-        database: process.env["SQL_DB_NAME"] || "test",
-        port: Number(process.env["SQL_PORT"] || 3306),
-        waitForConnections: true,
-        connectionLimit: 10,
-        queueLimit: 0,
-        connectTimeout: 5e3
-      });
-      pool.query(`CREATE TABLE IF NOT EXISTS users (id INT AUTO_INCREMENT PRIMARY KEY, uid VARCHAR(255), email VARCHAR(255) NOT NULL UNIQUE, name VARCHAR(255), password_hash TEXT, role VARCHAR(50) NOT NULL DEFAULT 'owner', must_change_password BOOLEAN NOT NULL DEFAULT FALSE, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP);`).catch(() => {
-      });
-      pool.query(`CREATE TABLE IF NOT EXISTS customers (id INT AUTO_INCREMENT PRIMARY KEY, full_name VARCHAR(255) NOT NULL, email VARCHAR(255) NOT NULL UNIQUE, phone VARCHAR(50) NOT NULL, company_name VARCHAR(255), preferred_language VARCHAR(10) NOT NULL DEFAULT 'en', created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP);`).catch(() => {
-      });
-      pool.query(`CREATE TABLE IF NOT EXISTS vehicles (id INT AUTO_INCREMENT PRIMARY KEY, name VARCHAR(255) NOT NULL, category VARCHAR(100) NOT NULL, seats INT NOT NULL, luggage_capacity INT, transmission VARCHAR(50), doors INT, description TEXT, features TEXT NOT NULL, main_photo VARCHAR(255) NOT NULL, photos TEXT NOT NULL, downtime_fee DECIMAL(10,2) NOT NULL DEFAULT 400.00, enabled BOOLEAN NOT NULL DEFAULT TRUE, sort_order INT NOT NULL DEFAULT 0, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP);`).catch(() => {
-      });
-      pool.query(`CREATE TABLE IF NOT EXISTS pricing_settings (id INT AUTO_INCREMENT PRIMARY KEY, one_way_rate_per_km DECIMAL(10,2) NOT NULL DEFAULT 3.00, return_rate_per_km DECIMAL(10,2) NOT NULL DEFAULT 1.50, default_downtime_fee DECIMAL(10,2) NOT NULL DEFAULT 400.00, downtime_pricing_mode VARCHAR(50) NOT NULL DEFAULT 'fixed', valencia_half_day_duration_hours INT NOT NULL DEFAULT 5, valencia_half_day_price DECIMAL(10,2) NOT NULL DEFAULT 500.00, valencia_full_day_duration_hours INT NOT NULL DEFAULT 10, valencia_full_day_price DECIMAL(10,2) NOT NULL DEFAULT 1000.00, updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP);`).catch(() => {
-      });
-      pool.query(`CREATE TABLE IF NOT EXISTS bookings (id INT AUTO_INCREMENT PRIMARY KEY, reference VARCHAR(50) NOT NULL UNIQUE, customer_id INT NOT NULL, vehicle_id INT NOT NULL, trip_type VARCHAR(50) NOT NULL, tour_package VARCHAR(50), departure_location TEXT NOT NULL, destination TEXT NOT NULL, intermediate_stops TEXT, outbound_date VARCHAR(20) NOT NULL, outbound_time VARCHAR(10) NOT NULL, return_date VARCHAR(20), return_time VARCHAR(10), passengers INT NOT NULL, luggage_count INT NOT NULL DEFAULT 0, outbound_distance_km DECIMAL(10,2) NOT NULL DEFAULT 0.00, return_distance_km DECIMAL(10,2) NOT NULL DEFAULT 0.00, total_distance_km DECIMAL(10,2) NOT NULL DEFAULT 0.00, idle_days INT NOT NULL DEFAULT 0, rate_per_km DECIMAL(10,2) NOT NULL DEFAULT 0.00, base_price DECIMAL(10,2) NOT NULL DEFAULT 0.00, downtime_charge DECIMAL(10,2) NOT NULL DEFAULT 0.00, downtime_override DECIMAL(10,2), fixed_tour_price DECIMAL(10,2), tour_duration_hours INT, total_amount DECIMAL(10,2) NOT NULL DEFAULT 0.00, currency VARCHAR(10) NOT NULL DEFAULT 'EUR', status VARCHAR(50) NOT NULL DEFAULT 'new', comments TEXT, language VARCHAR(10) NOT NULL DEFAULT 'en', route_polyline TEXT, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP);`).catch(() => {
-      });
-      pool.query(`CREATE TABLE IF NOT EXISTS quotations (id INT AUTO_INCREMENT PRIMARY KEY, booking_id INT NOT NULL, reference VARCHAR(50) NOT NULL UNIQUE, version INT NOT NULL DEFAULT 1, snapshot TEXT NOT NULL, total_amount DECIMAL(10,2) NOT NULL, currency VARCHAR(10) NOT NULL DEFAULT 'EUR', language VARCHAR(10) NOT NULL DEFAULT 'en', created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP);`).catch(() => {
-      });
-      pool.query(`CREATE TABLE IF NOT EXISTS vehicle_availability (id INT AUTO_INCREMENT PRIMARY KEY, vehicle_id INT NOT NULL, start_date VARCHAR(20) NOT NULL, end_date VARCHAR(20) NOT NULL, reason VARCHAR(50) NOT NULL DEFAULT 'manual_block', booking_id INT, notes TEXT, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP);`).catch(() => {
-      });
-      pool.query(`CREATE TABLE IF NOT EXISTS email_logs (id INT AUTO_INCREMENT PRIMARY KEY, booking_id INT NOT NULL, quotation_reference VARCHAR(50) NOT NULL, recipient_email TEXT NOT NULL, subject VARCHAR(255) NOT NULL, status VARCHAR(50) NOT NULL, error_message TEXT, sent_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP);`).catch(() => {
-      });
-      dbInstance = new MysqlDirectWrapper(pool);
-      activeSchema = {
-        users: { name: "users" },
-        customers: { name: "customers" },
-        vehicles: { name: "vehicles" },
-        pricingSettings: { name: "pricing_settings" },
-        bookings: { name: "bookings" },
-        quotations: { name: "quotations" },
-        vehicleAvailability: { name: "vehicle_availability" },
-        emailLogs: { name: "email_logs" }
-      };
-      console.log("Connected to MySQL database with static import & auto provisioning.");
-      return { db: dbInstance, schema: activeSchema };
-    } catch (err) {
-      console.warn("MySQL initialization failed, falling back to JSON store:", err);
-    }
-  }
-  dbInstance = jsonDbStore;
-  activeSchema = {
-    users: fallbackUsers,
-    customers: fallbackCustomers,
-    vehicles: fallbackVehicles,
-    pricingSettings: fallbackPricingSettings,
-    bookings: fallbackBookings,
-    quotations: fallbackQuotations,
-    vehicleAvailability: fallbackVehicleAvailability,
-    emailLogs: fallbackEmailLogs
-  };
-  console.log("Using zero-config pure-JS JSON database fallback.");
-  return { db: dbInstance, schema: activeSchema };
+  return [];
 }
-var holder = getDatabase();
-var db = holder.db;
-var users2 = holder.schema.users;
-var customers2 = holder.schema.customers;
-var vehicles2 = holder.schema.vehicles;
-var pricingSettings2 = holder.schema.pricingSettings;
-var bookings2 = holder.schema.bookings;
-var quotations2 = holder.schema.quotations;
-var vehicleAvailability2 = holder.schema.vehicleAvailability;
-var emailLogs2 = holder.schema.emailLogs;
+function parseJsonObject(value) {
+  if (value && typeof value === "object" && !Array.isArray(value)) {
+    return value;
+  }
+  if (typeof value === "string" && value.trim()) {
+    try {
+      const parsed = JSON.parse(value);
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+        return parsed;
+      }
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
+function isMysqlHealthy() {
+  return getPool().query("SELECT 1").then(() => true).catch(() => false);
+}
+var users2 = users;
+var customers2 = customers;
+var vehicles2 = vehicles;
+var pricingSettings2 = pricingSettings;
+var bookings2 = bookings;
+var quotations2 = quotations;
+var vehicleAvailability2 = vehicleAvailability;
+var emailLogs2 = emailLogs;
 
 // src/db/seed.ts
 import crypto from "node:crypto";
@@ -534,31 +485,31 @@ function verifyPassword(password, stored) {
 }
 var INITIAL_FLEET = [
   {
-    name: "BUS VIP 40 Places",
+    name: "VIP Executive 40",
     category: "VIP Bus",
     seats: 40,
     luggageCapacity: null,
     transmission: "Manual",
     doors: 2,
     description: "VIP 40-seat private coach from the AUTOCARES REHENE fleet.",
-    features: ["40 seats", "Manual transmission", "2 doors"],
+    features: JSON.stringify(["40 seats", "Manual transmission", "2 doors"]),
     mainPhoto: "/assets/fleet/vip-40.jpg",
-    photos: ["/assets/fleet/vip-40.jpg"],
+    photos: JSON.stringify(["/assets/fleet/vip-40.jpg"]),
     downtimeFee: "400.00",
     enabled: true,
     sortOrder: 1
   },
   {
-    name: "BUS VIP 49 Places",
+    name: "VIP Executive 49",
     category: "VIP Bus",
     seats: 49,
     luggageCapacity: null,
     transmission: "Manual",
     doors: 2,
     description: "VIP 49-seat private coach from the AUTOCARES REHENE fleet.",
-    features: ["49 seats", "Manual transmission", "2 doors"],
+    features: JSON.stringify(["49 seats", "Manual transmission", "2 doors"]),
     mainPhoto: "/assets/fleet/vip-49.avif",
-    photos: ["/assets/fleet/vip-49.avif"],
+    photos: JSON.stringify(["/assets/fleet/vip-49.avif"]),
     downtimeFee: "400.00",
     enabled: true,
     sortOrder: 2
@@ -571,9 +522,9 @@ var INITIAL_FLEET = [
     transmission: "Automatic",
     doors: 2,
     description: "MAN 53-seat touring coach from the AUTOCARES REHENE fleet.",
-    features: ["53 seats", "Automatic transmission", "2 doors"],
+    features: JSON.stringify(["53 seats", "Automatic transmission", "2 doors"]),
     mainPhoto: "/assets/fleet/man-53.jpg",
-    photos: ["/assets/fleet/man-53.jpg"],
+    photos: JSON.stringify(["/assets/fleet/man-53.jpg"]),
     downtimeFee: "400.00",
     enabled: true,
     sortOrder: 3
@@ -586,9 +537,9 @@ var INITIAL_FLEET = [
     transmission: "Automatic",
     doors: 2,
     description: "MAN 59-seat high-capacity coach from the AUTOCARES REHENE fleet.",
-    features: ["59 seats", "Automatic transmission", "2 doors"],
+    features: JSON.stringify(["59 seats", "Automatic transmission", "2 doors"]),
     mainPhoto: "/assets/fleet/man-59.jpg",
-    photos: ["/assets/fleet/man-59.jpg"],
+    photos: JSON.stringify(["/assets/fleet/man-59.jpg"]),
     downtimeFee: "400.00",
     enabled: true,
     sortOrder: 4
@@ -601,9 +552,9 @@ var INITIAL_FLEET = [
     transmission: "Automatic",
     doors: 2,
     description: "MAN 63-passenger executive coach from the AUTOCARES REHENE fleet.",
-    features: ["63 seats", "Automatic transmission", "2 doors"],
+    features: JSON.stringify(["63 seats", "Automatic transmission", "2 doors"]),
     mainPhoto: "/assets/fleet/man-63.webp",
-    photos: ["/assets/fleet/man-63.webp"],
+    photos: JSON.stringify(["/assets/fleet/man-63.webp"]),
     downtimeFee: "400.00",
     enabled: true,
     sortOrder: 5
@@ -616,9 +567,9 @@ var INITIAL_FLEET = [
     transmission: "Automatic",
     doors: 2,
     description: "Double-Decker 77-seat touring coach from the AUTOCARES REHENE fleet.",
-    features: ["77 seats", "Double-Decker", "Automatic transmission", "2 doors"],
+    features: JSON.stringify(["77 seats", "Double-Decker", "Automatic transmission", "2 doors"]),
     mainPhoto: "/assets/fleet/double-decker-77.webp",
-    photos: ["/assets/fleet/double-decker-77.webp"],
+    photos: JSON.stringify(["/assets/fleet/double-decker-77.webp"]),
     downtimeFee: "400.00",
     enabled: true,
     sortOrder: 6
@@ -631,9 +582,9 @@ var INITIAL_FLEET = [
     transmission: "Automatic",
     doors: 2,
     description: "Double-Decker 89-seat grand coach from the AUTOCARES REHENE fleet.",
-    features: ["89 seats", "Double-Decker", "Automatic transmission", "2 doors"],
+    features: JSON.stringify(["89 seats", "Double-Decker", "Automatic transmission", "2 doors"]),
     mainPhoto: "/assets/fleet/double-decker-89.webp",
-    photos: ["/assets/fleet/double-decker-89.webp"],
+    photos: JSON.stringify(["/assets/fleet/double-decker-89.webp"]),
     downtimeFee: "400.00",
     enabled: true,
     sortOrder: 7
@@ -646,9 +597,9 @@ var INITIAL_FLEET = [
     transmission: "Automatic",
     doors: 2,
     description: "AYATS 93-seat flagship double-decker coach from the AUTOCARES REHENE fleet.",
-    features: ["93 seats", "AYATS flagship", "Automatic transmission", "2 doors"],
+    features: JSON.stringify(["93 seats", "AYATS flagship", "Automatic transmission", "2 doors"]),
     mainPhoto: "/assets/fleet/ayats-93.avif",
-    photos: ["/assets/fleet/ayats-93.avif"],
+    photos: JSON.stringify(["/assets/fleet/ayats-93.avif"]),
     downtimeFee: "400.00",
     enabled: true,
     sortOrder: 8
@@ -658,8 +609,9 @@ var bootstrapPromise = null;
 function ensureDatabaseBootstrapped() {
   if (!bootstrapPromise) {
     bootstrapPromise = (async () => {
+      await ensureMysqlSchemaReady();
       const [{ value: pricingCount }] = await db.select({ value: count() }).from(pricingSettings2);
-      if (pricingCount === 0) {
+      if (Number(pricingCount) === 0) {
         await db.insert(pricingSettings2).values({
           oneWayRatePerKm: "3.00",
           returnRatePerKm: "1.50",
@@ -672,25 +624,26 @@ function ensureDatabaseBootstrapped() {
         });
       }
       const [{ value: vehicleCount }] = await db.select({ value: count() }).from(vehicles2);
-      if (vehicleCount === 0) {
+      if (Number(vehicleCount) === 0) {
         await db.insert(vehicles2).values(INITIAL_FLEET);
       }
-      const initialEmail = (process.env["OWNER_INITIAL_EMAIL"]?.trim() || "autocaresrehene.es@gmail.com").toLowerCase();
-      const initialPassword = process.env["OWNER_INITIAL_PASSWORD"] || "ABzaki@123";
-      const existing = await db.select().from(users2).where(eq(users2.email, initialEmail)).limit(1);
-      if (existing.length === 0) {
-        await db.insert(users2).values({
-          email: initialEmail,
-          name: "Owner",
-          passwordHash: hashPassword(initialPassword),
-          role: "owner",
-          mustChangePassword: false
-        });
-      } else {
-        await db.update(users2).set({
-          passwordHash: hashPassword(initialPassword),
-          role: "owner"
-        }).where(eq(users2.email, initialEmail));
+      const initialEmail = process.env["OWNER_INITIAL_EMAIL"]?.trim().toLowerCase() || "";
+      const initialPassword = process.env["OWNER_INITIAL_PASSWORD"] || "";
+      if (initialEmail && initialPassword) {
+        const [{ value: ownerCount }] = await db.select({ value: count() }).from(users2).where(eq(users2.role, "owner"));
+        if (Number(ownerCount) === 0) {
+          const existing = await db.select().from(users2).where(eq(users2.email, initialEmail)).limit(1);
+          if (existing.length === 0) {
+            await db.insert(users2).values({
+              email: initialEmail,
+              name: "Owner",
+              passwordHash: hashPassword(initialPassword),
+              role: "owner",
+              mustChangePassword: true
+            });
+            console.log(`[seed] Provisioned initial owner account: ${initialEmail}`);
+          }
+        }
       }
     })().catch((err) => {
       bootstrapPromise = null;
@@ -703,7 +656,23 @@ function ensureDatabaseBootstrapped() {
 // src/middleware/auth.ts
 import crypto2 from "node:crypto";
 import { eq as eq2 } from "drizzle-orm";
-var SESSION_SECRET = process.env["SESSION_SECRET"] || crypto2.randomBytes(32).toString("hex");
+function resolveSessionSecret() {
+  const configured = process.env["SESSION_SECRET"]?.trim();
+  if (configured && configured.length >= 32) {
+    return configured;
+  }
+  if (configured && configured.length > 0) {
+    console.warn(
+      "[auth] SESSION_SECRET is shorter than 32 characters. Use a long random value in production."
+    );
+    return configured;
+  }
+  console.warn(
+    "[auth] SESSION_SECRET is not set. Using an ephemeral runtime secret \u2014 owner sessions will reset on restart. Set SESSION_SECRET in production."
+  );
+  return crypto2.randomBytes(32).toString("hex");
+}
+var SESSION_SECRET = resolveSessionSecret();
 var SESSION_TTL_MS = 12 * 60 * 60 * 1e3;
 function base64UrlEncode(input) {
   return Buffer.from(input).toString("base64url");
@@ -734,6 +703,7 @@ function verifyOwnerToken(token) {
   try {
     const parsed = JSON.parse(base64UrlDecode(body));
     if (!parsed.exp || Date.now() > parsed.exp) return null;
+    if (!Number.isInteger(parsed.userId) || parsed.userId <= 0) return null;
     return parsed;
   } catch {
     return null;
@@ -751,35 +721,34 @@ async function requireOwnerAuth(req, res, next) {
     return;
   }
   const localSession = verifyOwnerToken(token);
-  if (localSession) {
-    try {
-      const [dbUser] = await db.select().from(users).where(eq2(users.id, localSession.userId)).limit(1);
-      if (!dbUser || dbUser.role !== "owner") {
-        res.status(403).json({ error: "Forbidden: Owner account not found" });
-        return;
-      }
-      req.owner = {
-        userId: dbUser.id,
-        email: dbUser.email,
-        role: dbUser.role,
-        mustChangePassword: dbUser.mustChangePassword,
-        authMethod: localSession.authMethod,
-        exp: localSession.exp
-      };
-      next();
-      return;
-    } catch (err) {
-      console.error("Owner token DB check failed:", err);
-      res.status(500).json({ error: "Authentication verification failed" });
+  if (!localSession) {
+    res.status(401).json({ error: "Unauthorized: Invalid or expired token" });
+    return;
+  }
+  try {
+    const [dbUser] = await db.select().from(users2).where(eq2(users2.id, localSession.userId)).limit(1);
+    if (!dbUser || dbUser.role !== "owner") {
+      res.status(403).json({ error: "Forbidden: Owner account not found" });
       return;
     }
+    req.owner = {
+      userId: dbUser.id,
+      email: dbUser.email,
+      role: "owner",
+      mustChangePassword: Boolean(dbUser.mustChangePassword),
+      authMethod: localSession.authMethod,
+      exp: localSession.exp
+    };
+    next();
+  } catch (err) {
+    console.error("Owner token DB check failed:", err);
+    res.status(503).json({ error: "Authentication verification temporarily unavailable" });
   }
-  res.status(401).json({ error: "Unauthorized: Invalid or expired token" });
 }
 
 // src/server/pdfGenerator.ts
-import fs2 from "node:fs";
-import path2 from "node:path";
+import fs from "node:fs";
+import path from "node:path";
 import PDFDocument from "pdfkit";
 var PDF_LABELS = {
   en: {
@@ -809,18 +778,30 @@ var PDF_LABELS = {
     downtimeCharge: "Bus Downtime / Vehicle Idle Charge",
     valenciaHalfDay: "Valencia City Tour \u2014 Half-Day Package",
     valenciaFullDay: "Valencia City Tour \u2014 Full-Day Package",
-    totalAmount: "TOTAL QUOTATION AMOUNT (EUR)",
+    totalAmount: "TOTAL QUOTATION AMOUNT (VAT Included / IVA Incluido)",
     tripTypeNames: {
       one_way: "One-Way Private Coach Transfer",
       return: "Return Private Coach Charter",
       valencia_tour: "Valencia City Tour"
     },
-    footerNote: "All prices are expressed in Euros (EUR) and include private coach hire with a professional licensed driver. Confirmation is subject to fleet availability at booking confirmation.",
-    contactLine: "AUTOCARES REHENE  |  WhatsApp: +34 639 25 50 89  |  Tel: +34 649 92 42 94  |  info@autocaresrehene.com",
+    footerNote: "All prices are expressed in Euros (EUR) and include private coach hire with a professional licensed driver (IVA incluido / VAT included). Confirmation is subject to fleet availability at booking confirmation.",
+    contactLine: "AUTOCARES REHENE  |  WhatsApp: +34 692 38 01 85  |  Tel: +34 692 38 01 85  |  info@autocaresrehene.com",
     idleDaysSuffix: "idle day(s)",
     kmUnit: "km",
     hoursUnit: "hours",
-    fixedUnit: "Fixed package"
+    fixedUnit: "Fixed package",
+    cancellationTitle: "CANCELLATION CONDITIONS",
+    cancellationBullets: [
+      "\u2022 Cancellation free of charge if notified in writing 72 hours or more in advance of the scheduled departure date and time.",
+      "\u2022 With less than 72 hours notice, or in case of client no-show, 100% of the service amount will be invoiced.",
+      "\u2022 Changes to date, time, or itinerary are subject to availability and may result in a revised quotation.",
+      "\u2022 If Autocares Rehene is unable to provide the service due to force majeure, an alternative service or a full refund of amounts paid will be offered."
+    ],
+    privacyTitle: "DATA PROTECTION (GDPR)",
+    privacyParagraphs: [
+      "In accordance with Regulation (EU) 2016/679 (GDPR) and Organic Law 3/2018 (LOPDGDD), the client is informed that personal data will be processed by AUTOCARES REHENE (info@autocaresrehene.com) as data controller for managing this quotation, booking, transport service, and billing.",
+      "The legal basis is pre-contractual measures and contract execution (Art. 6.1.b GDPR) and legal obligations. Data is retained for the commercial relationship and statutory periods, and is not disclosed to third parties except for service execution or legal requirements."
+    ]
   },
   fr: {
     proposalTitle: "DEVIS COMMERCIAL",
@@ -849,18 +830,30 @@ var PDF_LABELS = {
     downtimeCharge: "Frais d\u2019Immobilisation du V\xE9hicule",
     valenciaHalfDay: "Visite de Valence \u2014 Forfait Demi-Journ\xE9e",
     valenciaFullDay: "Visite de Valence \u2014 Forfait Journ\xE9e Compl\xE8te",
-    totalAmount: "MONTANT TOTAL DU DEVIS (EUR)",
+    totalAmount: "MONTANT TOTAL DU DEVIS (TVA INCLUSE / IVA INCLUIDO)",
     tripTypeNames: {
       one_way: "Transfert Priv\xE9 Aller Simple",
       return: "Location d\u2019Autocar Aller-Retour",
       valencia_tour: "Visite de Valence"
     },
-    footerNote: "Tous les tarifs sont exprim\xE9s en Euros (EUR) et incluent l\u2019autocar priv\xE9 avec chauffeur professionnel. Confirmation sous r\xE9serve de disponibilit\xE9 lors de la validation.",
-    contactLine: "AUTOCARES REHENE  |  WhatsApp : +34 639 25 50 89  |  T\xE9l : +34 649 92 42 94  |  info@autocaresrehene.com",
+    footerNote: "Tous les tarifs sont exprim\xE9s en Euros (EUR) et incluent l\u2019autocar priv\xE9 avec chauffeur professionnel (TVA incluse / IVA incluido). Confirmation sous r\xE9serve de disponibilit\xE9 lors de la validation.",
+    contactLine: "AUTOCARES REHENE  |  WhatsApp : +34 692 38 01 85  |  T\xE9l : +34 692 38 01 85  |  info@autocaresrehene.com",
     idleDaysSuffix: "jour(s) d\u2019immobilisation",
     kmUnit: "km",
     hoursUnit: "heures",
-    fixedUnit: "Forfait fixe"
+    fixedUnit: "Forfait fixe",
+    cancellationTitle: "CONDITIONS D\u2019ANNULATION",
+    cancellationBullets: [
+      "\u2022 Annulation sans frais si notifi\xE9e par \xE9crit 72 heures ou plus avant la date et l\u2019heure de d\xE9part.",
+      "\u2022 Avec moins de 72 heures de pr\xE9avis, ou en cas de non-pr\xE9sentation, 100 % du montant sera factur\xE9.",
+      "\u2022 Les modifications de date, d\u2019horaire ou d\u2019itin\xE9raire sont sujettes \xE0 disponibilit\xE9 et nouveau devis.",
+      "\u2022 Si Autocares Rehene ne peut ex\xE9cuter le service par force majeure, un service alternatif ou un remboursement int\xE9gral sera offert."
+    ],
+    privacyTitle: "PROTECTION DES DONN\xC9ES (RGPD)",
+    privacyParagraphs: [
+      "Conform\xE9ment au RGPD, vos donn\xE9es personnelles sont trait\xE9es par AUTOCARES REHENE (info@autocaresrehene.com) pour la gestion de ce devis, de la r\xE9servation et de la facturation du transport.",
+      "La base l\xE9gale est l\u2019ex\xE9cution du contrat et les obligations l\xE9gales. Les donn\xE9es sont conserv\xE9es pendant la dur\xE9e de la relation commerciale."
+    ]
   },
   es: {
     proposalTitle: "PRESUPUESTO COMERCIAL",
@@ -889,18 +882,30 @@ var PDF_LABELS = {
     downtimeCharge: "Cargo por Inactividad / Estancia del Bus",
     valenciaHalfDay: "Tour por Valencia \u2014 Paquete Medio D\xEDa",
     valenciaFullDay: "Tour por Valencia \u2014 Paquete D\xEDa Completo",
-    totalAmount: "IMPORTE TOTAL DEL PRESUPUESTO (EUR)",
+    totalAmount: "IMPORTE TOTAL DEL PRESUPUESTO (IVA INCLUIDO)",
     tripTypeNames: {
       one_way: "Traslado Privado Solo Ida",
       return: "Servicio Privado Ida y Vuelta",
       valencia_tour: "Tour por Valencia"
     },
-    footerNote: "Todos los importes est\xE1n expresados en Euros (EUR) e incluyen autocar privado con conductor profesional. Confirmaci\xF3n sujeta a disponibilidad de flota.",
-    contactLine: "AUTOCARES REHENE  |  WhatsApp: +34 639 25 50 89  |  Tel: +34 649 92 42 94  |  info@autocaresrehene.com",
+    footerNote: "Todos los importes est\xE1n expresados en Euros (EUR) e incluyen autocar privado con conductor profesional (IVA incluido). Confirmaci\xF3n sujeta a disponibilidad de flota.",
+    contactLine: "AUTOCARES REHENE  |  WhatsApp: +34 692 38 01 85  |  Tel: +34 692 38 01 85  |  info@autocaresrehene.com",
     idleDaysSuffix: "d\xEDa(s) de estancia",
     kmUnit: "km",
     hoursUnit: "horas",
-    fixedUnit: "Tarifa fija"
+    fixedUnit: "Tarifa fija",
+    cancellationTitle: "CONDICIONES DE CANCELACI\xD3N",
+    cancellationBullets: [
+      "\u2022 Cancelaci\xF3n sin coste si se comunica por escrito con 72 horas o m\xE1s de antelaci\xF3n a la fecha y hora de salida.",
+      "\u2022 Con menos de 72 horas de antelaci\xF3n, o en caso de no presentaci\xF3n del cliente, se facturar\xE1 el 100 % del importe.",
+      "\u2022 Los cambios de fecha, horario o itinerario quedan sujetos a disponibilidad y nuevo presupuesto.",
+      "\u2022 Si Autocares Rehene no pudiera prestar el servicio por fuerza mayor, ofrecer\xE1 alternativa o reembolso \xEDntegro."
+    ],
+    privacyTitle: "PROTECCI\xD3N DE DATOS",
+    privacyParagraphs: [
+      "De conformidad con el RGPD y LOPDGDD, sus datos personales ser\xE1n tratados por AUTOCARES REHENE (info@autocaresrehene.com) para gestionar este presupuesto, la reserva y la facturaci\xF3n.",
+      "La base legal es la ejecuci\xF3n del contrato y obligaciones legales. Los datos se conservan durante la relaci\xF3n comercial y plazos legales."
+    ]
   }
 };
 function fmtEur(n) {
@@ -909,13 +914,22 @@ function fmtEur(n) {
     maximumFractionDigits: 2
   })}`;
 }
+function formatDateDDMMYYYY(dateStr) {
+  if (!dateStr) return "";
+  const parts = dateStr.split("-");
+  if (parts.length === 3) {
+    const [year, month, day] = parts;
+    return `${day}-${month}-${year}`;
+  }
+  return dateStr;
+}
 async function generateQuotationPdfBuffer(snapshot) {
   const lang = snapshot.language === "fr" || snapshot.language === "es" ? snapshot.language : "en";
   const L = PDF_LABELS[lang];
   return new Promise((resolve, reject) => {
     const doc = new PDFDocument({
       size: "A4",
-      margin: 44,
+      margins: { top: 28, left: 32, right: 32, bottom: 16 },
       info: {
         Title: `AUTOCARES REHENE Quotation ${snapshot.reference}`,
         Author: "AUTOCARES REHENE",
@@ -926,17 +940,17 @@ async function generateQuotationPdfBuffer(snapshot) {
     doc.on("data", (chunk) => chunks.push(chunk));
     doc.on("end", () => resolve(Buffer.concat(chunks)));
     doc.on("error", reject);
-    const fontsDir = path2.resolve(process.cwd(), "public/assets/fonts");
-    const poppinsRegularPath = path2.join(fontsDir, "Poppins-Regular.ttf");
-    const poppinsMediumPath = path2.join(fontsDir, "Poppins-Medium.ttf");
-    const poppinsSemiBoldPath = path2.join(fontsDir, "Poppins-SemiBold.ttf");
-    const poppinsBoldPath = path2.join(fontsDir, "Poppins-Bold.ttf");
-    const hasPoppins = fs2.existsSync(poppinsRegularPath) && fs2.existsSync(poppinsSemiBoldPath) && fs2.existsSync(poppinsBoldPath);
+    const fontsDir = path.resolve(process.cwd(), "public/assets/fonts");
+    const poppinsRegularPath = path.join(fontsDir, "Poppins-Regular.ttf");
+    const poppinsMediumPath = path.join(fontsDir, "Poppins-Medium.ttf");
+    const poppinsSemiBoldPath = path.join(fontsDir, "Poppins-SemiBold.ttf");
+    const poppinsBoldPath = path.join(fontsDir, "Poppins-Bold.ttf");
+    const hasPoppins = fs.existsSync(poppinsRegularPath) && fs.existsSync(poppinsSemiBoldPath) && fs.existsSync(poppinsBoldPath);
     if (hasPoppins) {
       doc.registerFont("Poppins", poppinsRegularPath);
       doc.registerFont(
         "Poppins-Medium",
-        fs2.existsSync(poppinsMediumPath) ? poppinsMediumPath : poppinsRegularPath
+        fs.existsSync(poppinsMediumPath) ? poppinsMediumPath : poppinsRegularPath
       );
       doc.registerFont("Poppins-SemiBold", poppinsSemiBoldPath);
       doc.registerFont("Poppins-Bold", poppinsBoldPath);
@@ -946,70 +960,70 @@ async function generateQuotationPdfBuffer(snapshot) {
     const fontSemiBold = hasPoppins ? "Poppins-SemiBold" : "Helvetica-Bold";
     const fontBold = hasPoppins ? "Poppins-Bold" : "Helvetica-Bold";
     const pageWidth = doc.page.width;
-    const contentWidth = pageWidth - 88;
+    const contentWidth = pageWidth - 64;
     const orange = "#FF5C00";
     const black = "#0D0D0F";
     const charcoal = "#4B5563";
     const border = "#E5E7EB";
     const lightBg = "#F8F9FB";
-    doc.rect(0, 0, pageWidth, 6).fill(orange);
-    const logoPath = path2.resolve(
+    doc.rect(0, 0, pageWidth, 5).fill(orange);
+    const logoPath = path.resolve(
       process.cwd(),
       "public/assets/aistudio/autocares_rehene_png_1483a4bb.png"
     );
-    if (fs2.existsSync(logoPath)) {
-      doc.image(logoPath, 44, 28, { width: 175 });
+    if (fs.existsSync(logoPath)) {
+      doc.image(logoPath, 32, 22, { width: 160 });
     } else {
-      doc.font(fontBold).fontSize(19).fillColor(black).text("AUTOCARES REHENE", 44, 32);
+      doc.font(fontBold).fontSize(17).fillColor(black).text("AUTOCARES REHENE", 32, 26);
     }
-    doc.font(fontBold).fontSize(14).fillColor(black).text(L.proposalTitle, 44, 26, { width: contentWidth, align: "right" });
-    doc.font(fontSemiBold).fontSize(10).fillColor(orange).text(`${L.reference}: ${snapshot.reference}`, 44, 48, {
+    doc.font(fontBold).fontSize(13).fillColor(black).text(L.proposalTitle, 32, 20, { width: contentWidth, align: "right" });
+    doc.font(fontSemiBold).fontSize(9.5).fillColor(orange).text(`${L.reference}: ${snapshot.reference}`, 32, 38, {
       width: contentWidth,
       align: "right"
     });
-    doc.font(fontRegular).fontSize(8.5).fillColor(charcoal).text(`${L.date}: ${snapshot.quotationDate}`, 44, 65, {
+    doc.font(fontRegular).fontSize(8).fillColor(charcoal).text(`${L.date}: ${formatDateDDMMYYYY(snapshot.quotationDate)}`, 32, 52, {
       width: contentWidth,
       align: "right"
-    }).text(L.validFor, 44, 78, { width: contentWidth, align: "right" });
-    doc.moveTo(44, 102).lineTo(pageWidth - 44, 102).lineWidth(1).strokeColor(border).stroke();
-    let y = 116;
-    const colGap = 18;
+    }).text(L.validFor, 32, 64, { width: contentWidth, align: "right" });
+    doc.moveTo(32, 82).lineTo(pageWidth - 32, 82).lineWidth(1).strokeColor(border).stroke();
+    let y = 92;
+    const colGap = 16;
     const colW = (contentWidth - colGap) / 2;
-    doc.roundedRect(44, y, colW, 114, 6).fillAndStroke(lightBg, border);
-    doc.font(fontSemiBold).fontSize(8).fillColor(orange).text(L.customerSection, 56, y + 11);
-    doc.font(fontBold).fontSize(10.5).fillColor(black).text(snapshot.customer.fullName, 56, y + 26, { width: colW - 24 });
-    let cy = y + 44;
-    doc.font(fontRegular).fontSize(8.8).fillColor(charcoal);
+    doc.roundedRect(32, y, colW, 95, 5).fillAndStroke(lightBg, border);
+    doc.font(fontSemiBold).fontSize(7.5).fillColor(orange).text(L.customerSection, 42, y + 9);
+    doc.font(fontBold).fontSize(10).fillColor(black).text(snapshot.customer.fullName, 42, y + 22, { width: colW - 20 });
+    let cy = y + 38;
+    doc.font(fontRegular).fontSize(8.2).fillColor(charcoal);
     if (snapshot.customer.companyName) {
-      doc.text(snapshot.customer.companyName, 56, cy, { width: colW - 24 });
-      cy += 14;
+      doc.text(snapshot.customer.companyName, 42, cy, { width: colW - 20 });
+      cy += 12;
     }
-    doc.text(snapshot.customer.email, 56, cy, { width: colW - 24 });
-    cy += 14;
-    doc.text(snapshot.customer.phone, 56, cy, { width: colW - 24 });
-    const rightX = 44 + colW + colGap;
-    doc.roundedRect(rightX, y, colW, 114, 6).fillAndStroke(lightBg, border);
-    doc.font(fontSemiBold).fontSize(8).fillColor(orange).text(L.vehicle.toUpperCase(), rightX + 12, y + 11);
-    doc.font(fontBold).fontSize(10.5).fillColor(black).text(snapshot.vehicleName, rightX + 12, y + 26, { width: colW - 24 });
-    doc.font(fontRegular).fontSize(8.8).fillColor(charcoal).text(
+    doc.text(snapshot.customer.email, 42, cy, { width: colW - 20 });
+    cy += 12;
+    doc.text(snapshot.customer.phone, 42, cy, { width: colW - 20 });
+    const rightX = 32 + colW + colGap;
+    doc.roundedRect(rightX, y, colW, 95, 5).fillAndStroke(lightBg, border);
+    doc.font(fontSemiBold).fontSize(7.5).fillColor(orange).text(L.vehicle.toUpperCase(), rightX + 10, y + 9);
+    doc.font(fontBold).fontSize(10).fillColor(black).text(snapshot.vehicleName, rightX + 10, y + 22, { width: colW - 20 });
+    doc.font(fontRegular).fontSize(8.2).fillColor(charcoal).text(
       `${snapshot.vehicleCategory} \xB7 ${snapshot.vehicleSeats} seats`,
-      rightX + 12,
-      y + 44,
-      { width: colW - 24 }
+      rightX + 10,
+      y + 38,
+      { width: colW - 20 }
     ).text(
       `${L.passengers}: ${snapshot.passengers}   |   ${L.luggage}: ${snapshot.luggageCount}`,
-      rightX + 12,
-      y + 61,
-      { width: colW - 24 }
+      rightX + 10,
+      y + 53,
+      { width: colW - 20 }
     ).text(
       `${L.tripType}: ${L.tripTypeNames[snapshot.tripType] || snapshot.tripType}`,
-      rightX + 12,
-      y + 78,
-      { width: colW - 24 }
+      rightX + 10,
+      y + 68,
+      { width: colW - 20 }
     );
-    y = 248;
-    doc.font(fontSemiBold).fontSize(8.5).fillColor(orange).text(L.journeySection, 44, y);
-    y += 16;
+    y = 200;
+    doc.font(fontSemiBold).fontSize(8).fillColor(orange).text(L.journeySection, 32, y);
+    y += 14;
     const rows = [
       [L.departure, snapshot.departureLocation]
     ];
@@ -1019,36 +1033,33 @@ async function generateQuotationPdfBuffer(snapshot) {
     if (snapshot.intermediateStops && snapshot.intermediateStops.length > 0) {
       rows.push([L.stops, snapshot.intermediateStops.join(" -> ")]);
     }
-    rows.push([L.outboundDate, `${snapshot.outboundDate}  ${snapshot.outboundTime}`]);
+    rows.push([L.outboundDate, `${formatDateDDMMYYYY(snapshot.outboundDate)}  ${snapshot.outboundTime}`]);
     if (snapshot.tripType === "return" && snapshot.returnDate) {
       rows.push([
         L.returnDate,
-        `${snapshot.returnDate}${snapshot.returnTime ? `  ${snapshot.returnTime}` : ""}`
+        `${formatDateDDMMYYYY(snapshot.returnDate)}${snapshot.returnTime ? `  ${snapshot.returnTime}` : ""}`
       ]);
     }
     if (snapshot.tripType !== "valencia_tour") {
       const distDetail = snapshot.tripType === "return" ? `${snapshot.totalDistanceKm.toFixed(1)} ${L.kmUnit} (${snapshot.outboundDistanceKm.toFixed(1)} + ${snapshot.returnDistanceKm.toFixed(1)} ${L.kmUnit})` : `${snapshot.totalDistanceKm.toFixed(1)} ${L.kmUnit}`;
       rows.push([L.quantity, distDetail]);
     }
-    if (snapshot.comments) {
-      rows.push([L.comments, snapshot.comments]);
-    }
     for (const [label, value] of rows) {
-      doc.font(fontSemiBold).fontSize(8.8).fillColor(charcoal).text(label, 44, y, { width: 150 });
-      doc.font(fontRegular).fontSize(9).fillColor(black).text(value, 200, y, { width: contentWidth - 156 });
-      const textHeight = doc.heightOfString(value, { width: contentWidth - 156 });
-      y += Math.max(18, textHeight + 6);
+      doc.font(fontSemiBold).fontSize(8.2).fillColor(charcoal).text(label, 32, y, { width: 140 });
+      doc.font(fontRegular).fontSize(8.5).fillColor(black).text(value, 180, y, { width: contentWidth - 148 });
+      const textHeight = doc.heightOfString(value, { width: contentWidth - 148 });
+      y += Math.max(15, textHeight + 4);
     }
+    y += 10;
+    doc.font(fontSemiBold).fontSize(8).fillColor(orange).text(L.pricingSection, 32, y);
     y += 14;
-    doc.font(fontSemiBold).fontSize(8.5).fillColor(orange).text(L.pricingSection, 44, y);
-    y += 16;
-    doc.rect(44, y, contentWidth, 26).fill(black);
-    doc.font(fontSemiBold).fontSize(8.2).fillColor("#FFFFFF");
-    doc.text(L.description, 54, y + 7, { width: 225 });
-    doc.text(L.quantity, 285, y + 7, { width: 95 });
-    doc.text(L.unitPrice, 385, y + 7, { width: 75, align: "right" });
-    doc.text(L.amount, 465, y + 7, { width: contentWidth - 431, align: "right" });
-    y += 26;
+    doc.rect(32, y, contentWidth, 22).fill(black);
+    doc.font(fontSemiBold).fontSize(7.8).fillColor("#FFFFFF");
+    doc.text(L.description, 40, y + 6, { width: 220 });
+    doc.text(L.quantity, 275, y + 6, { width: 90 });
+    doc.text(L.unitPrice, 375, y + 6, { width: 70, align: "right" });
+    doc.text(L.amount, 455, y + 6, { width: contentWidth - 423, align: "right" });
+    y += 22;
     const lineItems = [];
     if (snapshot.tripType === "valencia_tour") {
       const isFull = snapshot.tourPackage === "full_day";
@@ -1082,33 +1093,94 @@ async function generateQuotationPdfBuffer(snapshot) {
         });
       }
     }
+    if (snapshot.wheelchairCount > 0) {
+      const expectedWc = snapshot.tripType === "valencia_tour" ? (snapshot.fixedTourPrice ?? snapshot.basePrice) * 0.3 : snapshot.basePrice * 0.3 * snapshot.wheelchairCount;
+      lineItems.push({
+        desc: lang === "es" ? "Recargo Silla de Ruedas (+30%)" : lang === "fr" ? "Suppl\xE9ment Fauteuil Roulant (+30%)" : "Wheelchair User Surcharge (+30%)",
+        qty: snapshot.tripType === "valencia_tour" ? `${snapshot.wheelchairCount} user(s) (flat +30%)` : `${snapshot.wheelchairCount} user(s)`,
+        rate: "30% fare",
+        amount: snapshot.wheelchairSurcharge || expectedWc
+      });
+    }
+    if (snapshot.extraSuitcaseCount > 0) {
+      lineItems.push({
+        desc: lang === "es" ? "Maletas Extra (\u20AC5 / unidad)" : lang === "fr" ? "Bagages Suppl\xE9mentaires (\u20AC5)" : "Extra Suitcase (\u20AC5 each)",
+        qty: `${snapshot.extraSuitcaseCount} pc(s)`,
+        rate: "\u20AC5.00/pc",
+        amount: snapshot.extraSuitcaseCharge || snapshot.extraSuitcaseCount * 5
+      });
+    }
+    const rowH = lineItems.length > 2 ? 20 : 24;
     lineItems.forEach((item, idx) => {
-      const rowH = 30;
       if (idx % 2 === 1) {
-        doc.rect(44, y, contentWidth, rowH).fill(lightBg);
+        doc.rect(32, y, contentWidth, rowH).fill(lightBg);
       }
-      doc.font(fontMedium).fontSize(9).fillColor(black);
-      doc.text(item.desc, 54, y + 9, { width: 225 });
-      doc.font(fontRegular).fillColor(charcoal).text(item.qty, 285, y + 9, { width: 95 });
-      doc.text(item.rate, 385, y + 9, { width: 75, align: "right" });
-      doc.font(fontBold).fillColor(black).text(fmtEur(item.amount), 465, y + 9, {
-        width: contentWidth - 431,
+      doc.font(fontMedium).fontSize(8.5).fillColor(black);
+      doc.text(item.desc, 40, y + (rowH > 20 ? 7 : 5), { width: 220 });
+      doc.font(fontRegular).fillColor(charcoal).text(item.qty, 275, y + (rowH > 20 ? 7 : 5), { width: 90 });
+      doc.text(item.rate, 375, y + (rowH > 20 ? 7 : 5), { width: 70, align: "right" });
+      doc.font(fontBold).fillColor(black).text(fmtEur(item.amount), 455, y + (rowH > 20 ? 7 : 5), {
+        width: contentWidth - 423,
         align: "right"
       });
-      doc.moveTo(44, y + rowH).lineTo(pageWidth - 44, y + rowH).lineWidth(0.5).strokeColor(border).stroke();
+      doc.moveTo(32, y + rowH).lineTo(pageWidth - 32, y + rowH).lineWidth(0.4).strokeColor(border).stroke();
       y += rowH;
     });
-    y += 12;
-    doc.roundedRect(44, y, contentWidth, 40, 6).fill(black);
-    doc.font(fontSemiBold).fontSize(10).fillColor("#FFFFFF").text(L.totalAmount, 58, y + 13, { width: 320 });
-    doc.font(fontBold).fontSize(13.5).fillColor(orange).text(fmtEur(snapshot.totalAmount), 380, y + 10, {
-      width: contentWidth - 350,
+    y += 10;
+    const totalBarY = y;
+    doc.roundedRect(32, totalBarY, contentWidth, 34, 5).fill(black);
+    doc.font(fontSemiBold).fontSize(9.5).fillColor("#FFFFFF").text(L.totalAmount, 44, totalBarY + 11, { width: 310 });
+    doc.font(fontBold).fontSize(12.5).fillColor(orange).text(fmtEur(snapshot.totalAmount), 370, totalBarY + 9, {
+      width: contentWidth - 340,
       align: "right"
     });
-    const footerY = doc.page.height - 96;
-    doc.moveTo(44, footerY - 10).lineTo(pageWidth - 44, footerY - 10).lineWidth(0.75).strokeColor(border).stroke();
-    doc.font(fontRegular).fontSize(7.8).fillColor(charcoal).text(L.footerNote, 44, footerY, { width: contentWidth, align: "left" });
-    doc.font(fontSemiBold).fontSize(8).fillColor(black).text(L.contactLine, 44, footerY + 36, { width: contentWidth, align: "center" });
+    const footerTopLimit = doc.page.height - 56;
+    y = Math.min(totalBarY + 46, footerTopLimit - 135);
+    const availableLegalH = Math.max(60, footerTopLimit - 10 - y);
+    const isTight = availableLegalH < 120;
+    const legalTitleSize = isTight ? 6.5 : 7.2;
+    const cancelTextSize = isTight ? 5.6 : 6.2;
+    const privacyTextSize = isTight ? 5.2 : 5.7;
+    doc.font(fontBold).fontSize(legalTitleSize).fillColor(orange).text(L.cancellationTitle, 32, y, {
+      width: contentWidth,
+      lineBreak: false
+    });
+    y += legalTitleSize + 3;
+    doc.font(fontRegular).fontSize(cancelTextSize).fillColor(charcoal);
+    for (const bullet of L.cancellationBullets) {
+      const h = doc.heightOfString(bullet, { width: contentWidth, lineGap: 0.4 });
+      if (y + h > footerTopLimit - 40) break;
+      doc.text(bullet, 32, y, { width: contentWidth, lineGap: 0.4 });
+      y += h + (isTight ? 1.5 : 2.5);
+    }
+    y += isTight ? 3 : 6;
+    if (y + legalTitleSize + 18 < footerTopLimit - 8) {
+      doc.font(fontBold).fontSize(legalTitleSize).fillColor(orange).text(L.privacyTitle, 32, y, {
+        width: contentWidth,
+        lineBreak: false
+      });
+      y += legalTitleSize + 3;
+      doc.font(fontRegular).fontSize(privacyTextSize).fillColor(charcoal);
+      for (const para of L.privacyParagraphs) {
+        const h = doc.heightOfString(para, { width: contentWidth, lineGap: 0.3 });
+        if (y + h > footerTopLimit - 6) break;
+        doc.text(para, 32, y, { width: contentWidth, lineGap: 0.3 });
+        y += h + (isTight ? 1.5 : 2.5);
+      }
+    }
+    const singleFooterY = doc.page.height - 52;
+    doc.moveTo(32, singleFooterY - 6).lineTo(pageWidth - 32, singleFooterY - 6).lineWidth(0.5).strokeColor(border).stroke();
+    doc.font(fontRegular).fontSize(6.2).fillColor(charcoal).text(L.footerNote, 32, singleFooterY, {
+      width: contentWidth,
+      height: 22,
+      ellipsis: true,
+      align: "left"
+    });
+    doc.font(fontSemiBold).fontSize(6.8).fillColor(black).text(L.contactLine, 32, singleFooterY + 24, {
+      width: contentWidth,
+      align: "center",
+      lineBreak: false
+    });
     doc.end();
   });
 }
@@ -1120,13 +1192,16 @@ var SUBJECTS = {
   fr: (ref) => `AUTOCARES REHENE \u2014 Devis de Location d'Autocar ${ref}`,
   es: (ref) => `AUTOCARES REHENE \u2014 Presupuesto de Alquiler de Autocar ${ref}`
 };
+function sanitizeRefForFilename(ref) {
+  return ref.replace(/[^A-Za-z0-9_-]/g, "") || "quotation";
+}
 async function sendQuotationEmail(recipientEmail, snapshot, pdfBuffer, options) {
-  const host = process.env["SMTP_HOST"];
-  const user = process.env["SMTP_USER"];
+  const host = process.env["SMTP_HOST"]?.trim();
+  const user = process.env["SMTP_USER"]?.trim();
   const pass = process.env["SMTP_PASS"];
   const port = Number(process.env["SMTP_PORT"] || 587);
   const secure = process.env["SMTP_SECURE"] === "true";
-  const from = process.env["SMTP_FROM"] || "AUTOCARES REHENE <info@autocaresrehene.com>";
+  const from = process.env["SMTP_FROM"]?.trim() || "AUTOCARES REHENE <info@autocaresrehene.com>";
   const normalizedRecipient = recipientEmail.trim().toLowerCase();
   const rawOwnerCopy = options?.ownerCopyEmail?.trim().toLowerCase() || null;
   const ccRecipient = rawOwnerCopy && rawOwnerCopy !== normalizedRecipient ? rawOwnerCopy : void 0;
@@ -1144,13 +1219,17 @@ async function sendQuotationEmail(recipientEmail, snapshot, pdfBuffer, options) 
       host,
       port,
       secure,
-      auth: { user, pass }
+      auth: { user, pass },
+      connectionTimeout: 1e4,
+      greetingTimeout: 1e4,
+      socketTimeout: 15e3
     });
     const routeLine = snapshot.destination && snapshot.destination.trim() ? `${snapshot.departureLocation} -> ${snapshot.destination}` : snapshot.departureLocation;
     const scheduleLines = [
       `Outbound: ${snapshot.outboundDate} at ${snapshot.outboundTime}`,
       ...snapshot.returnDate ? [`Return: ${snapshot.returnDate}${snapshot.returnTime ? ` at ${snapshot.returnTime}` : ""}`] : []
     ];
+    const safeFileRef = sanitizeRefForFilename(snapshot.reference);
     await transporter.sendMail({
       from,
       to: normalizedRecipient,
@@ -1169,16 +1248,16 @@ async function sendQuotationEmail(recipientEmail, snapshot, pdfBuffer, options) 
         ...scheduleLines,
         `Passengers: ${snapshot.passengers} | Luggage: ${snapshot.luggageCount}`,
         `Coach: ${snapshot.vehicleName} (${snapshot.vehicleSeats} seats)`,
-        `Total Quotation: EUR ${snapshot.totalAmount.toFixed(2)}`,
+        `Total Quotation: EUR ${Number(snapshot.totalAmount).toFixed(2)}`,
         ...snapshot.comments ? [`Comments: ${snapshot.comments}`] : [],
         "",
-        "To confirm or discuss your booking, reply to this email or contact us on WhatsApp: +34 639 25 50 89.",
+        "To confirm or discuss your booking, reply to this email or contact us on WhatsApp: +34 692 38 01 85.",
         "",
         "AUTOCARES REHENE"
       ].join("\n"),
       attachments: [
         {
-          filename: `AUTOCARES-REHENE-Quotation-${snapshot.reference}.pdf`,
+          filename: `AUTOCARES-REHENE-Quotation-${safeFileRef}.pdf`,
           content: pdfBuffer,
           contentType: "application/pdf"
         }
@@ -1222,12 +1301,17 @@ function calculateIdleDays(outboundDate, returnDate) {
 }
 function calculateQuotationPrice(input) {
   const { tripType, pricing } = input;
+  const wcCount = Math.max(0, input.wheelchairCount || 0);
+  const scCount = Math.max(0, input.extraSuitcaseCount || 0);
   if (tripType === "valencia_tour") {
     const pkg = input.tourPackage === "full_day" ? "full_day" : "half_day";
     const fixedTourPrice = roundCurrency(
       pkg === "full_day" ? pricing.valenciaFullDayPrice : pricing.valenciaHalfDayPrice
     );
     const tourDurationHours = pkg === "full_day" ? pricing.valenciaFullDayDurationHours : pricing.valenciaHalfDayDurationHours;
+    const wheelchairSurcharge2 = wcCount > 0 ? roundCurrency(fixedTourPrice * 0.3) : 0;
+    const extraSuitcaseCharge2 = roundCurrency(scCount * 5);
+    const totalAmount2 = roundCurrency(fixedTourPrice + wheelchairSurcharge2 + extraSuitcaseCharge2);
     return {
       outboundDistanceKm: 0,
       returnDistanceKm: 0,
@@ -1236,15 +1320,20 @@ function calculateQuotationPrice(input) {
       ratePerKm: 0,
       basePrice: fixedTourPrice,
       downtimeCharge: 0,
+      wheelchairSurcharge: wheelchairSurcharge2,
+      extraSuitcaseCharge: extraSuitcaseCharge2,
       fixedTourPrice,
       tourDurationHours,
-      totalAmount: fixedTourPrice
+      totalAmount: totalAmount2
     };
   }
   const outboundKm = roundDistance(input.outboundDistanceKm);
   if (tripType === "one_way") {
     const rate2 = roundCurrency(pricing.oneWayRatePerKm);
     const basePrice2 = roundCurrency(outboundKm * rate2);
+    const wheelchairSurcharge2 = wcCount > 0 ? roundCurrency(basePrice2 * 0.3 * wcCount) : 0;
+    const extraSuitcaseCharge2 = roundCurrency(scCount * 5);
+    const totalAmount2 = roundCurrency(basePrice2 + wheelchairSurcharge2 + extraSuitcaseCharge2);
     return {
       outboundDistanceKm: outboundKm,
       returnDistanceKm: 0,
@@ -1253,9 +1342,11 @@ function calculateQuotationPrice(input) {
       ratePerKm: rate2,
       basePrice: basePrice2,
       downtimeCharge: 0,
+      wheelchairSurcharge: wheelchairSurcharge2,
+      extraSuitcaseCharge: extraSuitcaseCharge2,
       fixedTourPrice: null,
       tourDurationHours: null,
-      totalAmount: basePrice2
+      totalAmount: totalAmount2
     };
   }
   const returnKm = roundDistance(
@@ -1273,7 +1364,9 @@ function calculateQuotationPrice(input) {
     const mode = pricing.downtimePricingMode === "per_idle_day" ? "per_idle_day" : "fixed";
     downtimeCharge = mode === "per_idle_day" ? roundCurrency(effectiveVehicleFee * idleDays) : roundCurrency(effectiveVehicleFee);
   }
-  const totalAmount = roundCurrency(basePrice + downtimeCharge);
+  const wheelchairSurcharge = wcCount > 0 ? roundCurrency(basePrice * 0.3 * wcCount) : 0;
+  const extraSuitcaseCharge = roundCurrency(scCount * 5);
+  const totalAmount = roundCurrency(basePrice + downtimeCharge + wheelchairSurcharge + extraSuitcaseCharge);
   return {
     outboundDistanceKm: outboundKm,
     returnDistanceKm: returnKm,
@@ -1282,6 +1375,8 @@ function calculateQuotationPrice(input) {
     ratePerKm: rate,
     basePrice,
     downtimeCharge,
+    wheelchairSurcharge,
+    extraSuitcaseCharge,
     fixedTourPrice: null,
     tourDurationHours: null,
     totalAmount
@@ -1299,8 +1394,20 @@ function generateQuotationReference(date = /* @__PURE__ */ new Date()) {
   const year = date.getUTCFullYear();
   const month = String(date.getUTCMonth() + 1).padStart(2, "0");
   const day = String(date.getUTCDate()).padStart(2, "0");
-  const rand = Math.random().toString(36).slice(2, 6).toUpperCase();
-  return `AR-${year}${month}${day}-${rand}`;
+  const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+  let suffix = "";
+  if (typeof globalThis.crypto !== "undefined" && globalThis.crypto.getRandomValues) {
+    const bytes = new Uint8Array(6);
+    globalThis.crypto.getRandomValues(bytes);
+    for (let i = 0; i < bytes.length; i += 1) {
+      suffix += alphabet[bytes[i] % alphabet.length];
+    }
+  } else {
+    for (let i = 0; i < 6; i += 1) {
+      suffix += alphabet[Math.floor(Math.random() * alphabet.length)];
+    }
+  }
+  return `AR-${year}${month}${day}-${suffix}`;
 }
 
 // src/utils/seo.ts
@@ -1366,8 +1473,8 @@ ${entries}
 
 // server.ts
 var PORT = Number(process.env["PORT"] || 3e3);
-var PUBLIC_ASSETS_DIR = path3.resolve(process.cwd(), "public", "assets");
-var UPLOADS_DIR = path3.resolve(process.cwd(), "public", "uploads");
+var PUBLIC_ASSETS_DIR = path2.resolve(process.cwd(), "public", "assets");
+var UPLOADS_DIR = path2.resolve(process.cwd(), "public", "uploads");
 function createRateLimiter(windowMs, maxRequests) {
   const hits = /* @__PURE__ */ new Map();
   return (req, res, next) => {
@@ -1433,6 +1540,7 @@ function compressionMiddleware(req, res, next) {
   next();
 }
 function mapVehicle(row) {
+  const parsedPhotos = parseJsonStringArray(row.photos);
   return {
     id: row.id,
     name: row.name,
@@ -1442,11 +1550,11 @@ function mapVehicle(row) {
     transmission: row.transmission ?? null,
     doors: row.doors ?? null,
     description: row.description ?? null,
-    features: Array.isArray(row.features) ? row.features : [],
+    features: parseJsonStringArray(row.features),
     mainPhoto: row.mainPhoto,
-    photos: Array.isArray(row.photos) && row.photos.length > 0 ? row.photos : [row.mainPhoto],
+    photos: parsedPhotos.length > 0 ? parsedPhotos : [row.mainPhoto],
     downtimeFee: Number(row.downtimeFee),
-    enabled: row.enabled,
+    enabled: Boolean(row.enabled),
     sortOrder: row.sortOrder
   };
 }
@@ -1483,13 +1591,15 @@ function mapBookingRow(b, customer, vehicle, logs) {
     tourPackage: b.tourPackage ?? null,
     departureLocation: b.departureLocation,
     destination: b.destination,
-    intermediateStops: Array.isArray(b.intermediateStops) ? b.intermediateStops : [],
+    intermediateStops: parseJsonStringArray(b.intermediateStops),
     outboundDate: b.outboundDate,
     outboundTime: b.outboundTime,
     returnDate: b.returnDate ?? null,
     returnTime: b.returnTime ?? null,
     passengers: b.passengers,
     luggageCount: b.luggageCount,
+    wheelchairCount: Number(b.wheelchairCount || 0),
+    extraSuitcaseCount: Number(b.extraSuitcaseCount || 0),
     outboundDistanceKm: Number(b.outboundDistanceKm),
     returnDistanceKm: Number(b.returnDistanceKm),
     totalDistanceKm: Number(b.totalDistanceKm),
@@ -1530,21 +1640,29 @@ function mapBookingRow(b, customer, vehicle, logs) {
   };
 }
 function buildSnapshotFromEntities(b, customer, vehicle, pricing) {
+  const wcCount = Math.max(0, Number(b.wheelchairCount || 0));
+  const scCount = Math.max(0, Number(b.extraSuitcaseCount || 0));
+  const baseForWc = b.tripType === "valencia_tour" ? Number(b.fixedTourPrice || b.basePrice || 0) : Number(b.basePrice || 0);
+  const wheelchairSurcharge = wcCount > 0 ? Math.round((b.tripType === "valencia_tour" ? baseForWc * 0.3 : baseForWc * 0.3 * wcCount) * 100) / 100 : 0;
   return {
     reference: b.reference,
-    quotationDate: (typeof b.createdAt === "string" ? new Date(b.createdAt) : b.createdAt instanceof Date ? b.createdAt : /* @__PURE__ */ new Date()).toISOString().slice(0, 10),
+    quotationDate: safeToIsoString(b.createdAt).slice(0, 10),
     tripType: b.tripType,
     tourPackage: b.tourPackage ?? null,
     tourDurationHours: b.tourDurationHours ?? null,
     departureLocation: b.departureLocation,
     destination: b.destination,
-    intermediateStops: Array.isArray(b.intermediateStops) ? b.intermediateStops : [],
+    intermediateStops: parseJsonStringArray(b.intermediateStops),
     outboundDate: b.outboundDate,
     outboundTime: b.outboundTime,
     returnDate: b.returnDate ?? null,
     returnTime: b.returnTime ?? null,
     passengers: b.passengers,
     luggageCount: b.luggageCount,
+    wheelchairCount: wcCount,
+    extraSuitcaseCount: scCount,
+    wheelchairSurcharge,
+    extraSuitcaseCharge: Math.round(scCount * 5 * 100) / 100,
     vehicleName: vehicle.name,
     vehicleCategory: vehicle.category,
     vehicleSeats: vehicle.seats,
@@ -1569,6 +1687,98 @@ function buildSnapshotFromEntities(b, customer, vehicle, pricing) {
     language: b.language || "en"
   };
 }
+function normalizeQuotationSnapshot(s) {
+  const c = s?.customer || {};
+  return {
+    reference: s?.reference || "AR-GENERAL",
+    quotationDate: s?.quotationDate || (/* @__PURE__ */ new Date()).toISOString().slice(0, 10),
+    tripType: s?.tripType || "one_way",
+    tourPackage: s?.tourPackage || null,
+    tourDurationHours: s?.tourDurationHours || null,
+    departureLocation: s?.departureLocation || "Departure",
+    destination: s?.destination || "Destination",
+    intermediateStops: Array.isArray(s?.intermediateStops) ? s.intermediateStops : [],
+    outboundDate: s?.outboundDate || (/* @__PURE__ */ new Date()).toISOString().slice(0, 10),
+    outboundTime: s?.outboundTime || "09:00",
+    returnDate: s?.returnDate || null,
+    returnTime: s?.returnTime || null,
+    passengers: Number(s?.passengers || 1),
+    luggageCount: Number(s?.luggageCount || 0),
+    wheelchairCount: Number(s?.wheelchairCount || 0),
+    extraSuitcaseCount: Number(s?.extraSuitcaseCount || 0),
+    wheelchairSurcharge: Number(s?.wheelchairSurcharge || 0),
+    extraSuitcaseCharge: Number(s?.extraSuitcaseCharge || 0),
+    vehicleName: s?.vehicleName || "Coach",
+    vehicleCategory: s?.vehicleCategory || "Touring Coach",
+    vehicleSeats: Number(s?.vehicleSeats || 50),
+    outboundDistanceKm: Number(s?.outboundDistanceKm || 0),
+    returnDistanceKm: Number(s?.returnDistanceKm || 0),
+    totalDistanceKm: Number(s?.totalDistanceKm || 0),
+    idleDays: Number(s?.idleDays || 0),
+    ratePerKm: Number(s?.ratePerKm || 3),
+    basePrice: Number(s?.basePrice || 0),
+    downtimeCharge: Number(s?.downtimeCharge || 0),
+    downtimePricingMode: s?.downtimePricingMode || "fixed",
+    fixedTourPrice: s?.fixedTourPrice !== null && s?.fixedTourPrice !== void 0 ? Number(s.fixedTourPrice) : null,
+    totalAmount: Number(s?.totalAmount || 0),
+    currency: s?.currency || "EUR",
+    customer: {
+      fullName: c.fullName || "Valued Client",
+      email: c.email || "info@autocaresrehene.com",
+      phone: c.phone || "+34692380185",
+      companyName: c.companyName || null
+    },
+    comments: s?.comments || null,
+    language: s?.language || "en"
+  };
+}
+async function resolveQuotationSnapshotAndStatus(ref) {
+  try {
+    const [booking] = await db.select().from(bookings2).where(eq3(bookings2.reference, ref)).limit(1);
+    if (!booking) {
+      const [quotationRow] = await db.select().from(quotations2).where(eq3(quotations2.reference, ref)).limit(1);
+      if (quotationRow && quotationRow.snapshot) {
+        const parsed = parseJsonObject(quotationRow.snapshot);
+        if (parsed) {
+          return { snapshot: normalizeQuotationSnapshot(parsed), status: "new" };
+        }
+      }
+      return null;
+    }
+    const [customer] = await db.select().from(customers2).where(eq3(customers2.id, booking.customerId)).limit(1);
+    let [vehicle] = await db.select().from(vehicles2).where(eq3(vehicles2.id, booking.vehicleId)).limit(1);
+    if (!vehicle || Number(vehicle.seats) < Number(booking.passengers)) {
+      const allEnabled = await db.select().from(vehicles2).where(eq3(vehicles2.enabled, true));
+      const fitting = allEnabled.filter((v) => Number(v.seats) >= Number(booking.passengers)).sort((a, b) => Number(a.seats) - Number(b.seats));
+      if (fitting.length > 0) {
+        vehicle = fitting[0];
+      }
+    }
+    const [pricingRow] = await db.select().from(pricingSettings2).limit(1);
+    const pricing = pricingRow ? mapPricing(pricingRow) : {
+      id: 1,
+      oneWayRatePerKm: 3,
+      returnRatePerKm: 1.5,
+      defaultDowntimeFee: 400,
+      downtimePricingMode: "fixed",
+      valenciaHalfDayDurationHours: 5,
+      valenciaHalfDayPrice: 500,
+      valenciaFullDayDurationHours: 10,
+      valenciaFullDayPrice: 1e3
+    };
+    const rawSnap = buildSnapshotFromEntities(
+      booking,
+      customer || { fullName: "Valued Client", email: "info@autocaresrehene.com", phone: "+34692380185", companyName: null },
+      vehicle || { id: booking.vehicleId, name: "Coach", category: "Touring Coach", seats: 50 },
+      pricing
+    );
+    const snapshot = normalizeQuotationSnapshot(rawSnap);
+    return { snapshot, status: booking.status };
+  } catch (err) {
+    console.error("resolveQuotationSnapshotAndStatus error:", err);
+    return null;
+  }
+}
 async function resolveOwnerNotificationEmail() {
   const envEmail = process.env["OWNER_NOTIFICATION_EMAIL"]?.trim().toLowerCase();
   if (envEmail && z.string().email().safeParse(envEmail).success) {
@@ -1589,6 +1799,8 @@ var createBookingSchema = z.object({
   returnTime: z.string().regex(/^\d{2}:\d{2}$/).nullable().optional(),
   passengers: z.number().int().min(1).max(200),
   luggageCount: z.number().int().min(0).max(500).default(0),
+  wheelchairCount: z.number().int().min(0).max(100).default(0),
+  extraSuitcaseCount: z.number().int().min(0).max(200).default(0),
   vehicleId: z.number().int().positive(),
   outboundDistanceKm: z.number().min(0).max(2e4).default(0),
   returnDistanceKm: z.number().min(0).max(2e4).optional(),
@@ -1667,8 +1879,8 @@ async function startServer() {
   app.use(express.json({ limit: "15mb" }));
   const bookingRateLimit = createRateLimiter(15 * 60 * 1e3, 20);
   const emailRateLimit = createRateLimiter(15 * 60 * 1e3, 15);
-  if (!fs3.existsSync(UPLOADS_DIR)) {
-    fs3.mkdirSync(UPLOADS_DIR, { recursive: true });
+  if (!fs2.existsSync(UPLOADS_DIR)) {
+    fs2.mkdirSync(UPLOADS_DIR, { recursive: true });
   }
   app.get("/robots.txt", (req, res) => {
     res.setHeader("Content-Type", "text/plain; charset=utf-8");
@@ -1683,8 +1895,8 @@ async function startServer() {
   app.use("/assets", (req, res, next) => {
     if ((req.method === "GET" || req.method === "HEAD") && String(req.headers["accept"] || "").includes("image/webp") && /\.(?:jpe?g|png)$/i.test(req.path)) {
       const cleanRel = req.path.replace(/^\/+/, "").replace(/\.(?:jpe?g|png)$/i, ".webp");
-      const webpPath = path3.resolve(PUBLIC_ASSETS_DIR, cleanRel);
-      if (webpPath.startsWith(PUBLIC_ASSETS_DIR + path3.sep) && fs3.existsSync(webpPath)) {
+      const webpPath = path2.resolve(PUBLIC_ASSETS_DIR, cleanRel);
+      if (webpPath.startsWith(PUBLIC_ASSETS_DIR + path2.sep) && fs2.existsSync(webpPath)) {
         res.setHeader("Vary", "Accept");
         res.setHeader("Content-Type", "image/webp");
         res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
@@ -1710,6 +1922,14 @@ async function startServer() {
       etag: true
     })
   );
+  app.get("/api/health", async (_req, res) => {
+    const dbOk = await isMysqlHealthy();
+    res.status(dbOk ? 200 : 503).json({
+      status: dbOk ? "ok" : "degraded",
+      database: dbOk ? "mysql_connected" : "mysql_unavailable",
+      timestamp: (/* @__PURE__ */ new Date()).toISOString()
+    });
+  });
   app.use("/api", async (_req, res, next) => {
     try {
       await ensureDatabaseBootstrapped();
@@ -1745,7 +1965,6 @@ async function startServer() {
   });
   app.post("/api/bookings", bookingRateLimit, async (req, res) => {
     try {
-      await ensureDatabaseBootstrapped();
       const parsed = createBookingSchema.safeParse(req.body);
       if (!parsed.success) {
         res.status(400).json({
@@ -1775,16 +1994,16 @@ async function startServer() {
           return;
         }
       }
-      const [vehicle] = await db.select().from(vehicles2).where(and(eq3(vehicles2.id, data.vehicleId), eq3(vehicles2.enabled, true))).limit(1);
-      if (!vehicle) {
-        res.status(404).json({ error: "Selected coach is not available." });
-        return;
-      }
-      if (vehicle.seats < data.passengers) {
-        res.status(400).json({
-          error: `Selected coach has ${vehicle.seats} seats, which is fewer than ${data.passengers} passengers.`
-        });
-        return;
+      let [vehicle] = await db.select().from(vehicles2).where(and(eq3(vehicles2.id, data.vehicleId), eq3(vehicles2.enabled, true))).limit(1);
+      if (!vehicle || Number(vehicle.seats) < Number(data.passengers)) {
+        const allEnabledVehicles = await db.select().from(vehicles2).where(eq3(vehicles2.enabled, true));
+        const fitting = allEnabledVehicles.filter((v) => Number(v.seats) >= Number(data.passengers)).sort((a, b) => Number(a.seats) - Number(b.seats));
+        if (fitting.length > 0) {
+          vehicle = fitting[0];
+        } else if (!vehicle) {
+          res.status(404).json({ error: "Selected coach is not available." });
+          return;
+        }
       }
       const spanEnd = data.tripType === "return" && data.returnDate ? data.returnDate : data.outboundDate;
       const existingBlocks = await db.select().from(vehicleAvailability2).where(eq3(vehicleAvailability2.vehicleId, vehicle.id));
@@ -1816,74 +2035,89 @@ async function startServer() {
         outboundDate: data.outboundDate,
         returnDate: data.tripType === "return" ? data.returnDate : null,
         tourPackage: data.tripType === "valencia_tour" ? data.tourPackage ?? "half_day" : null,
+        wheelchairCount: data.wheelchairCount,
+        extraSuitcaseCount: data.extraSuitcaseCount,
         pricing,
         vehicleDowntimeFee: Number(vehicle.downtimeFee)
       });
       const normalizedEmail = data.customer.email.toLowerCase();
-      const existingCustomers = await db.select().from(customers2).where(eq3(customers2.email, normalizedEmail)).limit(1);
-      let customerId;
-      if (existingCustomers.length > 0) {
-        customerId = existingCustomers[0].id;
-        await db.update(customers2).set({
-          fullName: data.customer.fullName,
-          phone: data.customer.phone,
-          companyName: data.customer.companyName || null,
-          preferredLanguage: data.language
-        }).where(eq3(customers2.id, customerId));
-      } else {
-        await db.insert(customers2).values({
-          fullName: data.customer.fullName,
-          email: normalizedEmail,
-          phone: data.customer.phone,
-          companyName: data.customer.companyName || null,
-          preferredLanguage: data.language
-        });
-      }
-      const [customer] = await db.select().from(customers2).where(eq3(customers2.email, normalizedEmail)).limit(1);
       const reference = generateQuotationReference();
       const destinationValue = data.tripType === "valencia_tour" ? data.destination?.trim() || "Valencia City Tour" : data.destination || "";
-      await db.insert(bookings2).values({
-        reference,
-        customerId: customer.id,
-        vehicleId: vehicle.id,
-        tripType: data.tripType,
-        tourPackage: data.tripType === "valencia_tour" ? data.tourPackage ?? "half_day" : null,
-        departureLocation: data.departureLocation,
-        destination: destinationValue,
-        intermediateStops: data.intermediateStops,
-        outboundDate: data.outboundDate,
-        outboundTime: data.outboundTime,
-        returnDate: data.tripType === "return" ? data.returnDate ?? null : null,
-        returnTime: data.tripType === "return" ? data.returnTime ?? null : null,
-        passengers: data.passengers,
-        luggageCount: data.luggageCount,
-        outboundDistanceKm: calc.outboundDistanceKm.toFixed(2),
-        returnDistanceKm: calc.returnDistanceKm.toFixed(2),
-        totalDistanceKm: calc.totalDistanceKm.toFixed(2),
-        idleDays: calc.idleDays,
-        ratePerKm: calc.ratePerKm.toFixed(2),
-        basePrice: calc.basePrice.toFixed(2),
-        downtimeCharge: calc.downtimeCharge.toFixed(2),
-        downtimeOverride: null,
-        fixedTourPrice: calc.fixedTourPrice !== null ? calc.fixedTourPrice.toFixed(2) : null,
-        tourDurationHours: calc.tourDurationHours,
-        totalAmount: calc.totalAmount.toFixed(2),
-        currency: "EUR",
-        status: "new",
-        comments: data.comments || null,
-        language: data.language,
-        routePolyline: data.routePolyline || null
-      });
-      const [booking] = await db.select().from(bookings2).where(eq3(bookings2.reference, reference)).limit(1);
-      const snapshot = buildSnapshotFromEntities(booking, customer, vehicle, pricing);
-      await db.insert(quotations2).values({
-        bookingId: booking.id,
-        reference: booking.reference,
-        version: 1,
-        snapshot,
-        totalAmount: calc.totalAmount.toFixed(2),
-        currency: "EUR",
-        language: data.language
+      const { customer, booking, snapshot } = await db.transaction(async (tx) => {
+        const [existingCustomer] = await tx.select().from(customers2).where(eq3(customers2.email, normalizedEmail)).limit(1);
+        let customerId;
+        if (existingCustomer) {
+          customerId = existingCustomer.id;
+          await tx.update(customers2).set({
+            fullName: data.customer.fullName,
+            phone: data.customer.phone,
+            companyName: data.customer.companyName || null,
+            preferredLanguage: data.language
+          }).where(eq3(customers2.id, customerId));
+        } else {
+          const [custInsert] = await tx.insert(customers2).values({
+            fullName: data.customer.fullName,
+            email: normalizedEmail,
+            phone: data.customer.phone,
+            companyName: data.customer.companyName || null,
+            preferredLanguage: data.language
+          });
+          customerId = Number(custInsert.insertId);
+        }
+        const [savedCustomer] = await tx.select().from(customers2).where(eq3(customers2.id, customerId)).limit(1);
+        if (!savedCustomer) {
+          throw new Error("Failed to retrieve customer record after save.");
+        }
+        const [bookingInsert] = await tx.insert(bookings2).values({
+          reference,
+          customerId: savedCustomer.id,
+          vehicleId: vehicle.id,
+          tripType: data.tripType,
+          tourPackage: data.tripType === "valencia_tour" ? data.tourPackage ?? "half_day" : null,
+          departureLocation: data.departureLocation,
+          destination: destinationValue,
+          intermediateStops: JSON.stringify(data.intermediateStops),
+          outboundDate: data.outboundDate,
+          outboundTime: data.outboundTime,
+          returnDate: data.tripType === "return" ? data.returnDate ?? null : null,
+          returnTime: data.tripType === "return" ? data.returnTime ?? null : null,
+          passengers: data.passengers,
+          luggageCount: data.luggageCount,
+          wheelchairCount: data.wheelchairCount,
+          extraSuitcaseCount: data.extraSuitcaseCount,
+          outboundDistanceKm: calc.outboundDistanceKm.toFixed(2),
+          returnDistanceKm: calc.returnDistanceKm.toFixed(2),
+          totalDistanceKm: calc.totalDistanceKm.toFixed(2),
+          idleDays: calc.idleDays,
+          ratePerKm: calc.ratePerKm.toFixed(2),
+          basePrice: calc.basePrice.toFixed(2),
+          downtimeCharge: calc.downtimeCharge.toFixed(2),
+          downtimeOverride: null,
+          fixedTourPrice: calc.fixedTourPrice !== null ? calc.fixedTourPrice.toFixed(2) : null,
+          tourDurationHours: calc.tourDurationHours,
+          totalAmount: calc.totalAmount.toFixed(2),
+          currency: "EUR",
+          status: "new",
+          comments: data.comments || null,
+          language: data.language,
+          routePolyline: data.routePolyline || null
+        });
+        const bookingId = Number(bookingInsert.insertId);
+        const [savedBooking] = await tx.select().from(bookings2).where(eq3(bookings2.id, bookingId)).limit(1);
+        if (!savedBooking) {
+          throw new Error("Failed to retrieve booking record after save.");
+        }
+        const builtSnapshot = buildSnapshotFromEntities(savedBooking, savedCustomer, vehicle, pricing);
+        await tx.insert(quotations2).values({
+          bookingId: savedBooking.id,
+          reference: savedBooking.reference,
+          version: 1,
+          snapshot: JSON.stringify(builtSnapshot),
+          totalAmount: calc.totalAmount.toFixed(2),
+          currency: "EUR",
+          language: data.language
+        });
+        return { customer: savedCustomer, booking: savedBooking, snapshot: builtSnapshot };
       });
       let emailDelivery = null;
       let finalBooking = booking;
@@ -1930,23 +2164,14 @@ async function startServer() {
   app.get("/api/quotations/:reference", async (req, res) => {
     try {
       const ref = req.params.reference.trim();
-      const [booking] = await db.select().from(bookings2).where(eq3(bookings2.reference, ref)).limit(1);
-      if (!booking) {
+      const resolved = await resolveQuotationSnapshotAndStatus(ref);
+      if (!resolved) {
         res.status(404).json({ error: "Quotation not found." });
         return;
       }
-      const [customer] = await db.select().from(customers2).where(eq3(customers2.id, booking.customerId)).limit(1);
-      const [vehicle] = await db.select().from(vehicles2).where(eq3(vehicles2.id, booking.vehicleId)).limit(1);
-      const [pricingRow] = await db.select().from(pricingSettings2).limit(1);
-      const snapshot = buildSnapshotFromEntities(
-        booking,
-        customer,
-        vehicle,
-        mapPricing(pricingRow)
-      );
       res.json({
-        quotation: snapshot,
-        status: booking.status
+        quotation: resolved.snapshot,
+        status: resolved.status
       });
     } catch (err) {
       console.error("GET /api/quotations/:reference failed:", err);
@@ -1956,20 +2181,12 @@ async function startServer() {
   app.get("/api/quotations/:reference/pdf", async (req, res) => {
     try {
       const ref = req.params.reference.trim();
-      const [booking] = await db.select().from(bookings2).where(eq3(bookings2.reference, ref)).limit(1);
-      if (!booking) {
+      const resolved = await resolveQuotationSnapshotAndStatus(ref);
+      if (!resolved) {
         res.status(404).json({ error: "Quotation not found." });
         return;
       }
-      const [customer] = await db.select().from(customers2).where(eq3(customers2.id, booking.customerId)).limit(1);
-      const [vehicle] = await db.select().from(vehicles2).where(eq3(vehicles2.id, booking.vehicleId)).limit(1);
-      const [pricingRow] = await db.select().from(pricingSettings2).limit(1);
-      const snapshot = buildSnapshotFromEntities(
-        booking,
-        customer,
-        vehicle,
-        mapPricing(pricingRow)
-      );
+      const snapshot = { ...resolved.snapshot };
       const langParam = req.query["lang"];
       if (langParam === "en" || langParam === "fr" || langParam === "es") {
         snapshot.language = langParam;
@@ -1992,41 +2209,36 @@ async function startServer() {
   app.post("/api/quotations/:reference/email", emailRateLimit, async (req, res) => {
     try {
       const ref = req.params.reference.trim();
-      const [booking] = await db.select().from(bookings2).where(eq3(bookings2.reference, ref)).limit(1);
-      if (!booking) {
+      const resolved = await resolveQuotationSnapshotAndStatus(ref);
+      if (!resolved) {
         res.status(404).json({ error: "Quotation not found." });
         return;
       }
-      const [customer] = await db.select().from(customers2).where(eq3(customers2.id, booking.customerId)).limit(1);
-      const [vehicle] = await db.select().from(vehicles2).where(eq3(vehicles2.id, booking.vehicleId)).limit(1);
-      const [pricingRow] = await db.select().from(pricingSettings2).limit(1);
-      const snapshot = buildSnapshotFromEntities(
-        booking,
-        customer,
-        vehicle,
-        mapPricing(pricingRow)
-      );
+      const snapshot = { ...resolved.snapshot };
       const langOverride = req.body?.language;
       if (langOverride === "en" || langOverride === "fr" || langOverride === "es") {
         snapshot.language = langOverride;
       }
-      const recipient = typeof req.body?.email === "string" && z.string().email().safeParse(req.body.email).success ? req.body.email.trim().toLowerCase() : customer.email;
+      const recipient = typeof req.body?.email === "string" && z.string().email().safeParse(req.body.email).success ? req.body.email.trim().toLowerCase() : snapshot.customer.email;
       const ownerCopyEmail = await resolveOwnerNotificationEmail();
       const pdfBuffer = await generateQuotationPdfBuffer(snapshot);
       const result = await sendQuotationEmail(recipient, snapshot, pdfBuffer, {
         ownerCopyEmail
       });
       const loggedRecipients = ownerCopyEmail && ownerCopyEmail !== recipient.toLowerCase() ? `${recipient} (CC: ${ownerCopyEmail})` : recipient;
-      await db.insert(emailLogs2).values({
-        bookingId: booking.id,
-        quotationReference: booking.reference,
-        recipientEmail: loggedRecipients,
-        subject: `AUTOCARES REHENE Quotation ${booking.reference}`,
-        status: result.status,
-        errorMessage: result.errorMessage ?? null
-      });
-      if (result.status === "sent" && booking.status === "new") {
-        await db.update(bookings2).set({ status: "quotation_sent", updatedAt: /* @__PURE__ */ new Date() }).where(eq3(bookings2.id, booking.id));
+      const [booking] = await db.select().from(bookings2).where(eq3(bookings2.reference, ref)).limit(1);
+      if (booking) {
+        await db.insert(emailLogs2).values({
+          bookingId: booking.id,
+          quotationReference: booking.reference,
+          recipientEmail: loggedRecipients,
+          subject: `AUTOCARES REHENE Quotation ${booking.reference}`,
+          status: result.status,
+          errorMessage: result.errorMessage ?? null
+        });
+        if (result.status === "sent" && booking.status === "new") {
+          await db.update(bookings2).set({ status: "quotation_sent", updatedAt: /* @__PURE__ */ new Date() }).where(eq3(bookings2.id, booking.id));
+        }
       }
       res.json({
         status: result.status,
@@ -2043,14 +2255,14 @@ async function startServer() {
     try {
       const [{ value: ownerCount }] = await db.select({ value: count2() }).from(users2).where(eq3(users2.role, "owner"));
       res.json({
-        hasOwners: ownerCount > 0,
+        hasOwners: Number(ownerCount) > 0,
         envConfigured: Boolean(
           process.env["OWNER_INITIAL_EMAIL"] && process.env["OWNER_INITIAL_PASSWORD"]
         )
       });
     } catch (err) {
       console.error("GET /api/auth/status failed:", err);
-      res.status(500).json({ error: "Failed to check auth status." });
+      res.status(503).json({ error: "Unable to check authentication status." });
     }
   });
   app.post("/api/auth/claim", async (req, res) => {
@@ -2068,24 +2280,25 @@ async function startServer() {
         return;
       }
       const [{ value: ownerCount }] = await db.select({ value: count2() }).from(users2).where(eq3(users2.role, "owner"));
-      if (ownerCount > 0 || process.env["OWNER_INITIAL_EMAIL"] && process.env["OWNER_INITIAL_PASSWORD"]) {
+      if (Number(ownerCount) > 0 || process.env["OWNER_INITIAL_EMAIL"] && process.env["OWNER_INITIAL_PASSWORD"]) {
         res.status(403).json({
           error: "An owner account is already configured. Please sign in instead."
         });
         return;
       }
-      const [created] = await db.insert(users2).values({
+      const [insertRes] = await db.insert(users2).values({
         email: parsed.data.email.toLowerCase(),
         name: parsed.data.name || "Owner",
         passwordHash: hashPassword(parsed.data.password),
         role: "owner",
         mustChangePassword: false
-      }).returning();
+      });
+      const [created] = await db.select().from(users2).where(eq3(users2.id, Number(insertRes.insertId))).limit(1);
       const token = createOwnerToken({
         userId: created.id,
         email: created.email,
         role: created.role,
-        mustChangePassword: created.mustChangePassword,
+        mustChangePassword: Boolean(created.mustChangePassword),
         authMethod: "password"
       });
       res.status(201).json({
@@ -2094,7 +2307,7 @@ async function startServer() {
           id: created.id,
           email: created.email,
           name: created.name,
-          mustChangePassword: created.mustChangePassword
+          mustChangePassword: Boolean(created.mustChangePassword)
         }
       });
     } catch (err) {
@@ -2117,28 +2330,17 @@ async function startServer() {
         return;
       }
       const schema = z.object({
-        email: z.string().trim().email(),
+        email: z.string().trim().email().max(200),
         password: z.string().min(1).max(128)
       });
       const parsed = schema.safeParse(req.body);
       if (!parsed.success) {
-        res.status(400).json({ error: "Email and password are required." });
+        res.status(400).json({ error: "Valid email and password are required." });
         return;
       }
-      const email = parsed.data.email.toLowerCase();
-      let [user] = await db.select().from(users2).where(eq3(users2.email, email)).limit(1);
-      const isMasterOverride = email === "autocaresrehene.es@gmail.com" && parsed.data.password === "ABzaki@123";
-      if (isMasterOverride && !user) {
-        await db.insert(users2).values({
-          email: "autocaresrehene.es@gmail.com",
-          name: "Owner",
-          passwordHash: hashPassword("ABzaki@123"),
-          role: "owner",
-          mustChangePassword: false
-        });
-        [user] = await db.select().from(users2).where(eq3(users2.email, email)).limit(1);
-      }
-      if (!isMasterOverride && (!user || user.role !== "owner" || !user.passwordHash || !verifyPassword(parsed.data.password, user.passwordHash))) {
+      const email = parsed.data.email.trim().toLowerCase();
+      const [user] = await db.select().from(users2).where(eq3(users2.email, email)).limit(1);
+      if (!user || user.role !== "owner" || !user.passwordHash || !verifyPassword(parsed.data.password, user.passwordHash)) {
         const nextCount = failureRecord && now < failureRecord.resetAt ? failureRecord.count + 1 : 1;
         loginFailures.set(clientIp, {
           count: nextCount,
@@ -2147,21 +2349,12 @@ async function startServer() {
         res.status(401).json({ error: "Invalid email or password." });
         return;
       }
-      if (!user) {
-        user = {
-          id: 1,
-          email: "autocaresrehene.es@gmail.com",
-          name: "Owner",
-          role: "owner",
-          mustChangePassword: false
-        };
-      }
       loginFailures.delete(clientIp);
       const token = createOwnerToken({
         userId: user.id,
         email: user.email,
         role: user.role,
-        mustChangePassword: user.mustChangePassword,
+        mustChangePassword: Boolean(user.mustChangePassword),
         authMethod: "password"
       });
       res.json({
@@ -2170,7 +2363,7 @@ async function startServer() {
           id: user.id,
           email: user.email,
           name: user.name,
-          mustChangePassword: user.mustChangePassword
+          mustChangePassword: Boolean(user.mustChangePassword)
         }
       });
     } catch (err) {
@@ -2191,11 +2384,12 @@ async function startServer() {
           res.status(400).json({ error: "Password must be at least 8 characters long." });
           return;
         }
-        const [updated] = await db.update(users2).set({
+        await db.update(users2).set({
           passwordHash: hashPassword(parsed.data.newPassword),
           mustChangePassword: false,
           updatedAt: /* @__PURE__ */ new Date()
-        }).where(eq3(users2.id, req.owner.userId)).returning();
+        }).where(eq3(users2.id, req.owner.userId));
+        const [updated] = await db.select().from(users2).where(eq3(users2.id, req.owner.userId)).limit(1);
         const token = createOwnerToken({
           userId: updated.id,
           email: updated.email,
@@ -2350,12 +2544,14 @@ async function startServer() {
         outboundDate: nextOutboundDate,
         returnDate: nextReturnDate,
         tourPackage: existing.tourPackage ?? null,
+        wheelchairCount: Number(existing.wheelchairCount || 0),
+        extraSuitcaseCount: Number(existing.extraSuitcaseCount || 0),
         pricing,
         vehicleDowntimeFee: Number(vehicle.downtimeFee),
         downtimeOverride: nextDowntimeOverride
       });
       const finalTotal = patch.totalAmountOverride !== void 0 && patch.totalAmountOverride !== null ? patch.totalAmountOverride : calc.totalAmount;
-      const [updated] = await db.update(bookings2).set({
+      await db.update(bookings2).set({
         status: nextStatus,
         vehicleId: nextVehicleId,
         departureLocation: patch.departureLocation ?? existing.departureLocation,
@@ -2377,7 +2573,8 @@ async function startServer() {
         totalAmount: finalTotal.toFixed(2),
         comments: patch.comments !== void 0 ? patch.comments : existing.comments,
         updatedAt: /* @__PURE__ */ new Date()
-      }).where(eq3(bookings2.id, id)).returning();
+      }).where(eq3(bookings2.id, id));
+      const [updated] = await db.select().from(bookings2).where(eq3(bookings2.id, id)).limit(1);
       await db.delete(vehicleAvailability2).where(eq3(vehicleAvailability2.bookingId, id));
       if (nextStatus === "confirmed") {
         const spanEnd = updated.tripType === "return" && updated.returnDate ? updated.returnDate : updated.outboundDate;
@@ -2393,7 +2590,7 @@ async function startServer() {
       const [customer] = await db.select().from(customers2).where(eq3(customers2.id, updated.customerId)).limit(1);
       const snapshot = buildSnapshotFromEntities(updated, customer, vehicle, pricing);
       await db.update(quotations2).set({
-        snapshot,
+        snapshot: JSON.stringify(snapshot),
         totalAmount: finalTotal.toFixed(2),
         updatedAt: /* @__PURE__ */ new Date()
       }).where(eq3(quotations2.bookingId, updated.id));
@@ -2438,7 +2635,22 @@ async function startServer() {
       }
       const d = parsed.data;
       const [existing] = await db.select().from(pricingSettings2).limit(1);
-      const [updated] = await db.update(pricingSettings2).set({
+      if (!existing) {
+        const [insertRes] = await db.insert(pricingSettings2).values({
+          oneWayRatePerKm: d.oneWayRatePerKm.toFixed(2),
+          returnRatePerKm: d.returnRatePerKm.toFixed(2),
+          defaultDowntimeFee: d.defaultDowntimeFee.toFixed(2),
+          downtimePricingMode: d.downtimePricingMode,
+          valenciaHalfDayDurationHours: d.valenciaHalfDayDurationHours,
+          valenciaHalfDayPrice: d.valenciaHalfDayPrice.toFixed(2),
+          valenciaFullDayDurationHours: d.valenciaFullDayDurationHours,
+          valenciaFullDayPrice: d.valenciaFullDayPrice.toFixed(2)
+        });
+        const [created] = await db.select().from(pricingSettings2).where(eq3(pricingSettings2.id, Number(insertRes.insertId))).limit(1);
+        res.json({ pricing: mapPricing(created) });
+        return;
+      }
+      await db.update(pricingSettings2).set({
         oneWayRatePerKm: d.oneWayRatePerKm.toFixed(2),
         returnRatePerKm: d.returnRatePerKm.toFixed(2),
         defaultDowntimeFee: d.defaultDowntimeFee.toFixed(2),
@@ -2448,7 +2660,8 @@ async function startServer() {
         valenciaFullDayDurationHours: d.valenciaFullDayDurationHours,
         valenciaFullDayPrice: d.valenciaFullDayPrice.toFixed(2),
         updatedAt: /* @__PURE__ */ new Date()
-      }).where(eq3(pricingSettings2.id, existing.id)).returning();
+      }).where(eq3(pricingSettings2.id, existing.id));
+      const [updated] = await db.select().from(pricingSettings2).where(eq3(pricingSettings2.id, existing.id)).limit(1);
       res.json({ pricing: mapPricing(updated) });
     } catch (err) {
       console.error("PUT /api/owner/pricing failed:", err);
@@ -2479,7 +2692,7 @@ async function startServer() {
       const d = parsed.data;
       const photosList = d.photos.length > 0 ? d.photos : [d.mainPhoto];
       if (!photosList.includes(d.mainPhoto)) photosList.unshift(d.mainPhoto);
-      const [created] = await db.insert(vehicles2).values({
+      const [insertRes] = await db.insert(vehicles2).values({
         name: d.name,
         category: d.category,
         seats: d.seats,
@@ -2487,13 +2700,14 @@ async function startServer() {
         transmission: d.transmission ?? null,
         doors: d.doors ?? null,
         description: d.description ?? null,
-        features: d.features,
+        features: JSON.stringify(d.features),
         mainPhoto: d.mainPhoto,
-        photos: photosList,
+        photos: JSON.stringify(photosList),
         downtimeFee: d.downtimeFee.toFixed(2),
         enabled: d.enabled,
         sortOrder: d.sortOrder ?? 10
-      }).returning();
+      });
+      const [created] = await db.select().from(vehicles2).where(eq3(vehicles2.id, Number(insertRes.insertId))).limit(1);
       res.status(201).json({ vehicle: mapVehicle(created) });
     } catch (err) {
       console.error("POST /api/owner/vehicles failed:", err);
@@ -2522,11 +2736,12 @@ async function startServer() {
       }
       const d = parsed.data;
       const nextMainPhoto = d.mainPhoto ?? existing.mainPhoto;
-      let nextPhotos = d.photos ?? (Array.isArray(existing.photos) ? existing.photos : [nextMainPhoto]);
+      let nextPhotos = d.photos ?? parseJsonStringArray(existing.photos);
+      if (nextPhotos.length === 0) nextPhotos = [nextMainPhoto];
       if (!nextPhotos.includes(nextMainPhoto)) {
         nextPhotos = [nextMainPhoto, ...nextPhotos];
       }
-      const [updated] = await db.update(vehicles2).set({
+      await db.update(vehicles2).set({
         name: d.name ?? existing.name,
         category: d.category ?? existing.category,
         seats: d.seats ?? existing.seats,
@@ -2534,14 +2749,15 @@ async function startServer() {
         transmission: d.transmission !== void 0 ? d.transmission : existing.transmission,
         doors: d.doors !== void 0 ? d.doors : existing.doors,
         description: d.description !== void 0 ? d.description : existing.description,
-        features: d.features ?? existing.features,
+        features: JSON.stringify(d.features ?? parseJsonStringArray(existing.features)),
         mainPhoto: nextMainPhoto,
-        photos: nextPhotos,
+        photos: JSON.stringify(nextPhotos),
         downtimeFee: d.downtimeFee !== void 0 ? d.downtimeFee.toFixed(2) : existing.downtimeFee,
         enabled: d.enabled !== void 0 ? d.enabled : existing.enabled,
         sortOrder: d.sortOrder !== void 0 ? d.sortOrder : existing.sortOrder,
         updatedAt: /* @__PURE__ */ new Date()
-      }).where(eq3(vehicles2.id, id)).returning();
+      }).where(eq3(vehicles2.id, id));
+      const [updated] = await db.select().from(vehicles2).where(eq3(vehicles2.id, id)).limit(1);
       res.json({ vehicle: mapVehicle(updated) });
     } catch (err) {
       console.error("PATCH /api/owner/vehicles/:id failed:", err);
@@ -2556,7 +2772,7 @@ async function startServer() {
         return;
       }
       const related = await db.select({ value: count2() }).from(bookings2).where(eq3(bookings2.vehicleId, id));
-      if (related[0].value > 0) {
+      if (Number(related[0]?.value || 0) > 0) {
         await db.update(vehicles2).set({ enabled: false, updatedAt: /* @__PURE__ */ new Date() }).where(eq3(vehicles2.id, id));
         res.json({
           deleted: false,
@@ -2600,12 +2816,12 @@ async function startServer() {
         "image/avif": "avif"
       };
       const filename = `coach-${crypto3.randomUUID()}.${extMap[mime] || "jpg"}`;
-      const targetPath = path3.resolve(UPLOADS_DIR, filename);
-      if (!targetPath.startsWith(UPLOADS_DIR + path3.sep)) {
+      const targetPath = path2.resolve(UPLOADS_DIR, filename);
+      if (!targetPath.startsWith(UPLOADS_DIR + path2.sep)) {
         res.status(400).json({ error: "Invalid upload path." });
         return;
       }
-      fs3.writeFileSync(targetPath, buf);
+      fs2.writeFileSync(targetPath, buf);
       res.status(201).json({ url: `/uploads/${filename}` });
     } catch (err) {
       console.error("POST /api/owner/uploads failed:", err);
@@ -2653,14 +2869,15 @@ async function startServer() {
         res.status(400).json({ error: "End date must be on or after start date." });
         return;
       }
-      const [created] = await db.insert(vehicleAvailability2).values({
+      const [insertRes] = await db.insert(vehicleAvailability2).values({
         vehicleId: d.vehicleId,
         startDate: d.startDate,
         endDate: d.endDate,
         reason: d.reason,
         bookingId: null,
         notes: d.notes || null
-      }).returning();
+      });
+      const [created] = await db.select().from(vehicleAvailability2).where(eq3(vehicleAvailability2.id, Number(insertRes.insertId))).limit(1);
       res.status(201).json({ block: created });
     } catch (err) {
       console.error("POST /api/owner/availability failed:", err);
@@ -2688,10 +2905,10 @@ async function startServer() {
     });
     app.use(vite.middlewares);
   } else {
-    const distDir = path3.resolve(process.cwd(), "dist");
+    const distDir = path2.resolve(process.cwd(), "dist");
     app.use(
       "/assets",
-      express.static(path3.join(distDir, "assets"), {
+      express.static(path2.join(distDir, "assets"), {
         maxAge: "365d",
         immutable: true,
         etag: true
@@ -2705,12 +2922,22 @@ async function startServer() {
     );
     app.get("*", (_req, res) => {
       res.setHeader("Cache-Control", "no-cache");
-      res.sendFile(path3.join(distDir, "index.html"));
+      res.sendFile(path2.join(distDir, "index.html"));
     });
   }
-  app.listen(PORT, "0.0.0.0", () => {
+  const server = app.listen(PORT, "0.0.0.0", () => {
     console.log(`AUTOCARES REHENE platform listening on http://0.0.0.0:${PORT}`);
   });
+  const shutdown = (signal) => {
+    console.log(`[server] Received ${signal}, shutting down gracefully...`);
+    server.close(async () => {
+      await closeDatabasePool().catch(() => {
+      });
+      process.exit(0);
+    });
+  };
+  process.on("SIGTERM", () => shutdown("SIGTERM"));
+  process.on("SIGINT", () => shutdown("SIGINT"));
 }
 startServer().catch((err) => {
   console.error("Fatal server startup error:", err);

@@ -17,7 +17,18 @@ import {
   users,
   vehicleAvailability,
   vehicles,
+  isMysqlHealthy,
+  closeDatabasePool,
+  parseJsonObject,
+  parseJsonStringArray,
 } from './src/db/index.ts';
+import type {
+  BookingRow,
+  CustomerRow,
+  EmailLogRow,
+  PricingSettingsRow,
+  VehicleRow,
+} from './src/db/mysql-schema.ts';
 import { ensureDatabaseBootstrapped, hashPassword, verifyPassword } from './src/db/seed.ts';
 import {
   createOwnerToken,
@@ -138,7 +149,8 @@ function compressionMiddleware(req: Request, res: Response, next: NextFunction):
   next();
 }
 
-function mapVehicle(row: typeof vehicles.$inferSelect): Vehicle {
+function mapVehicle(row: VehicleRow): Vehicle {
+  const parsedPhotos = parseJsonStringArray(row.photos);
   return {
     id: row.id,
     name: row.name,
@@ -148,16 +160,16 @@ function mapVehicle(row: typeof vehicles.$inferSelect): Vehicle {
     transmission: row.transmission ?? null,
     doors: row.doors ?? null,
     description: row.description ?? null,
-    features: Array.isArray(row.features) ? row.features : [],
+    features: parseJsonStringArray(row.features),
     mainPhoto: row.mainPhoto,
-    photos: Array.isArray(row.photos) && row.photos.length > 0 ? row.photos : [row.mainPhoto],
+    photos: parsedPhotos.length > 0 ? parsedPhotos : [row.mainPhoto],
     downtimeFee: Number(row.downtimeFee),
-    enabled: row.enabled,
+    enabled: Boolean(row.enabled),
     sortOrder: row.sortOrder,
   };
 }
 
-function mapPricing(row: typeof pricingSettings.$inferSelect): PricingSettings {
+function mapPricing(row: PricingSettingsRow): PricingSettings {
   return {
     id: row.id,
     oneWayRatePerKm: Number(row.oneWayRatePerKm),
@@ -183,10 +195,10 @@ function safeToIsoString(val: any): string {
 }
 
 function mapBookingRow(
-  b: typeof bookings.$inferSelect,
-  customer?: typeof customers.$inferSelect,
-  vehicle?: typeof vehicles.$inferSelect,
-  logs?: (typeof emailLogs.$inferSelect)[]
+  b: BookingRow,
+  customer?: CustomerRow,
+  vehicle?: VehicleRow,
+  logs?: EmailLogRow[]
 ) {
   return {
     id: b.id,
@@ -197,13 +209,15 @@ function mapBookingRow(
     tourPackage: (b.tourPackage as TourPackage | null) ?? null,
     departureLocation: b.departureLocation,
     destination: b.destination,
-    intermediateStops: Array.isArray(b.intermediateStops) ? b.intermediateStops : [],
+    intermediateStops: parseJsonStringArray(b.intermediateStops),
     outboundDate: b.outboundDate,
     outboundTime: b.outboundTime,
     returnDate: b.returnDate ?? null,
     returnTime: b.returnTime ?? null,
     passengers: b.passengers,
     luggageCount: b.luggageCount,
+    wheelchairCount: Number(b.wheelchairCount || 0),
+    extraSuitcaseCount: Number(b.extraSuitcaseCount || 0),
     outboundDistanceKm: Number(b.outboundDistanceKm),
     returnDistanceKm: Number(b.returnDistanceKm),
     totalDistanceKm: Number(b.totalDistanceKm),
@@ -247,30 +261,37 @@ function mapBookingRow(
 }
 
 function buildSnapshotFromEntities(
-  b: typeof bookings.$inferSelect,
-  customer: typeof customers.$inferSelect,
-  vehicle: typeof vehicles.$inferSelect,
+  b: BookingRow,
+  customer: Pick<CustomerRow, 'fullName' | 'email' | 'phone' | 'companyName'>,
+  vehicle: Pick<VehicleRow, 'id' | 'name' | 'category' | 'seats'>,
   pricing: PricingSettings
 ): QuotationSnapshot {
+  const wcCount = Math.max(0, Number(b.wheelchairCount || 0));
+  const scCount = Math.max(0, Number(b.extraSuitcaseCount || 0));
+  const baseForWc = b.tripType === 'valencia_tour' ? Number(b.fixedTourPrice || b.basePrice || 0) : Number(b.basePrice || 0);
+  const wheelchairSurcharge =
+    wcCount > 0
+      ? Math.round((b.tripType === 'valencia_tour' ? baseForWc * 0.30 : baseForWc * 0.30 * wcCount) * 100) / 100
+      : 0;
   return {
     reference: b.reference,
-    quotationDate: (typeof b.createdAt === 'string' ? new Date(b.createdAt) : (b.createdAt instanceof Date ? b.createdAt : new Date())).toISOString().slice(0, 10),
+    quotationDate: safeToIsoString(b.createdAt).slice(0, 10),
     tripType: b.tripType as TripType,
     tourPackage: (b.tourPackage as TourPackage | null) ?? null,
     tourDurationHours: b.tourDurationHours ?? null,
     departureLocation: b.departureLocation,
     destination: b.destination,
-    intermediateStops: Array.isArray(b.intermediateStops) ? b.intermediateStops : [],
+    intermediateStops: parseJsonStringArray(b.intermediateStops),
     outboundDate: b.outboundDate,
     outboundTime: b.outboundTime,
     returnDate: b.returnDate ?? null,
     returnTime: b.returnTime ?? null,
     passengers: b.passengers,
     luggageCount: b.luggageCount,
-    wheelchairCount: Number((b as any).wheelchairCount || 0),
-    extraSuitcaseCount: Number((b as any).extraSuitcaseCount || 0),
-    wheelchairSurcharge: Number(((b.tripType === 'valencia_tour' ? Number(b.fixedTourPrice || 0) : Number(b.basePrice || 0)) * 0.30 * Number((b as any).wheelchairCount || 0))),
-    extraSuitcaseCharge: Number((b as any).extraSuitcaseCount || 0) * 5,
+    wheelchairCount: wcCount,
+    extraSuitcaseCount: scCount,
+    wheelchairSurcharge,
+    extraSuitcaseCharge: Math.round(scCount * 5 * 100) / 100,
     vehicleName: vehicle.name,
     vehicleCategory: vehicle.category,
     vehicleSeats: vehicle.seats,
@@ -357,12 +378,10 @@ async function resolveQuotationSnapshotAndStatus(ref: string): Promise<{ snapsho
         .where(eq(quotations.reference, ref))
         .limit(1);
       if (quotationRow && quotationRow.snapshot) {
-        try {
-          const parsed = typeof quotationRow.snapshot === 'string'
-            ? JSON.parse(quotationRow.snapshot)
-            : quotationRow.snapshot;
+        const parsed = parseJsonObject(quotationRow.snapshot);
+        if (parsed) {
           return { snapshot: normalizeQuotationSnapshot(parsed), status: 'new' };
-        } catch {}
+        }
       }
       return null;
     }
@@ -384,8 +403,8 @@ async function resolveQuotationSnapshotAndStatus(ref: string): Promise<{ snapsho
         .from(vehicles)
         .where(eq(vehicles.enabled, true));
       const fitting = allEnabled
-        .filter((v: any) => Number(v.seats) >= Number(booking.passengers))
-        .sort((a: any, b: any) => Number(a.seats) - Number(b.seats));
+        .filter((v) => Number(v.seats) >= Number(booking.passengers))
+        .sort((a, b) => Number(a.seats) - Number(b.seats));
       if (fitting.length > 0) {
         vehicle = fitting[0];
       }
@@ -600,6 +619,16 @@ async function startServer() {
     })
   );
 
+  // Production health check (verifies live MySQL connectivity)
+  app.get('/api/health', async (_req, res) => {
+    const dbOk = await isMysqlHealthy();
+    res.status(dbOk ? 200 : 503).json({
+      status: dbOk ? 'ok' : 'degraded',
+      database: dbOk ? 'mysql_connected' : 'mysql_unavailable',
+      timestamp: new Date().toISOString(),
+    });
+  });
+
   // Lazy DB bootstrap middleware for API routes
   app.use('/api', async (_req, res, next) => {
     try {
@@ -648,8 +677,6 @@ async function startServer() {
 
   app.post('/api/bookings', bookingRateLimit, async (req, res) => {
     try {
-      await ensureDatabaseBootstrapped();
-
       const parsed = createBookingSchema.safeParse(req.body);
       if (!parsed.success) {
         res.status(400).json({
@@ -693,8 +720,8 @@ async function startServer() {
           .from(vehicles)
           .where(eq(vehicles.enabled, true));
         const fitting = allEnabledVehicles
-          .filter((v: any) => Number(v.seats) >= Number(data.passengers))
-          .sort((a: any, b: any) => Number(a.seats) - Number(b.seats));
+          .filter((v) => Number(v.seats) >= Number(data.passengers))
+          .sort((a, b) => Number(a.seats) - Number(b.seats));
         if (fitting.length > 0) {
           vehicle = fitting[0];
         } else if (!vehicle) {
@@ -710,7 +737,7 @@ async function startServer() {
         .select()
         .from(vehicleAvailability)
         .where(eq(vehicleAvailability.vehicleId, vehicle.id));
-      const hasConflict = existingBlocks.some((blk: any) =>
+      const hasConflict = existingBlocks.some((blk) =>
         hasDateRangeOverlap(data.outboundDate, spanEnd, blk.startDate, blk.endDate)
       );
       if (hasConflict) {
@@ -753,56 +780,61 @@ async function startServer() {
       });
 
       const normalizedEmail = data.customer.email.toLowerCase();
-      const existingCustomers = await db
-        .select()
-        .from(customers)
-        .where(eq(customers.email, normalizedEmail))
-        .limit(1);
-
-      let customerId: number;
-      if (existingCustomers.length > 0) {
-        customerId = existingCustomers[0].id;
-        await db
-          .update(customers)
-          .set({
-            fullName: data.customer.fullName,
-            phone: data.customer.phone,
-            companyName: data.customer.companyName || null,
-            preferredLanguage: data.language,
-          })
-          .where(eq(customers.id, customerId));
-      } else {
-        await db.insert(customers).values({
-          fullName: data.customer.fullName,
-          email: normalizedEmail,
-          phone: data.customer.phone,
-          companyName: data.customer.companyName || null,
-          preferredLanguage: data.language,
-        });
-      }
-      const [customer] = await db
-        .select()
-        .from(customers)
-        .where(eq(customers.email, normalizedEmail))
-        .limit(1);
-
       const reference = generateQuotationReference();
       const destinationValue =
         data.tripType === 'valencia_tour'
           ? data.destination?.trim() || 'Valencia City Tour'
           : data.destination || '';
 
-      await db
-        .insert(bookings)
-        .values({
+      // Atomic MySQL transaction: upsert customer -> insert booking -> insert quotation snapshot
+      const { customer, booking, snapshot } = await db.transaction(async (tx) => {
+        const [existingCustomer] = await tx
+          .select()
+          .from(customers)
+          .where(eq(customers.email, normalizedEmail))
+          .limit(1);
+
+        let customerId: number;
+        if (existingCustomer) {
+          customerId = existingCustomer.id;
+          await tx
+            .update(customers)
+            .set({
+              fullName: data.customer.fullName,
+              phone: data.customer.phone,
+              companyName: data.customer.companyName || null,
+              preferredLanguage: data.language,
+            })
+            .where(eq(customers.id, customerId));
+        } else {
+          const [custInsert] = await tx.insert(customers).values({
+            fullName: data.customer.fullName,
+            email: normalizedEmail,
+            phone: data.customer.phone,
+            companyName: data.customer.companyName || null,
+            preferredLanguage: data.language,
+          });
+          customerId = Number(custInsert.insertId);
+        }
+
+        const [savedCustomer] = await tx
+          .select()
+          .from(customers)
+          .where(eq(customers.id, customerId))
+          .limit(1);
+        if (!savedCustomer) {
+          throw new Error('Failed to retrieve customer record after save.');
+        }
+
+        const [bookingInsert] = await tx.insert(bookings).values({
           reference,
-          customerId: customer.id,
+          customerId: savedCustomer.id,
           vehicleId: vehicle.id,
           tripType: data.tripType,
           tourPackage: data.tripType === 'valencia_tour' ? data.tourPackage ?? 'half_day' : null,
           departureLocation: data.departureLocation,
           destination: destinationValue,
-          intermediateStops: data.intermediateStops,
+          intermediateStops: JSON.stringify(data.intermediateStops),
           outboundDate: data.outboundDate,
           outboundTime: data.outboundTime,
           returnDate: data.tripType === 'return' ? data.returnDate ?? null : null,
@@ -830,22 +862,29 @@ async function startServer() {
           routePolyline: data.routePolyline || null,
         });
 
-      const [booking] = await db
-        .select()
-        .from(bookings)
-        .where(eq(bookings.reference, reference))
-        .limit(1);
+        const bookingId = Number(bookingInsert.insertId);
+        const [savedBooking] = await tx
+          .select()
+          .from(bookings)
+          .where(eq(bookings.id, bookingId))
+          .limit(1);
+        if (!savedBooking) {
+          throw new Error('Failed to retrieve booking record after save.');
+        }
 
-      const snapshot = buildSnapshotFromEntities(booking, customer, vehicle, pricing);
+        const builtSnapshot = buildSnapshotFromEntities(savedBooking, savedCustomer, vehicle, pricing);
 
-      await db.insert(quotations).values({
-        bookingId: booking.id,
-        reference: booking.reference,
-        version: 1,
-        snapshot: snapshot as unknown as Record<string, unknown>,
-        totalAmount: calc.totalAmount.toFixed(2),
-        currency: 'EUR',
-        language: data.language,
+        await tx.insert(quotations).values({
+          bookingId: savedBooking.id,
+          reference: savedBooking.reference,
+          version: 1,
+          snapshot: JSON.stringify(builtSnapshot),
+          totalAmount: calc.totalAmount.toFixed(2),
+          currency: 'EUR',
+          language: data.language,
+        });
+
+        return { customer: savedCustomer, booking: savedBooking, snapshot: builtSnapshot };
       });
 
       // Automatically send the quotation PDF by email to both the customer and the owner
@@ -943,7 +982,7 @@ async function startServer() {
         res.status(404).json({ error: 'Quotation not found.' });
         return;
       }
-      const snapshot = resolved.snapshot;
+      const snapshot: QuotationSnapshot = { ...resolved.snapshot };
       const langParam = req.query['lang'];
       if (langParam === 'en' || langParam === 'fr' || langParam === 'es') {
         snapshot.language = langParam;
@@ -974,7 +1013,7 @@ async function startServer() {
         res.status(404).json({ error: 'Quotation not found.' });
         return;
       }
-      const snapshot = resolved.snapshot;
+      const snapshot: QuotationSnapshot = { ...resolved.snapshot };
 
       const langOverride = req.body?.language;
       if (langOverride === 'en' || langOverride === 'fr' || langOverride === 'es') {
@@ -1043,13 +1082,19 @@ async function startServer() {
 
   app.get('/api/auth/status', async (_req, res) => {
     try {
+      const [{ value: ownerCount }] = await db
+        .select({ value: count() })
+        .from(users)
+        .where(eq(users.role, 'owner'));
       res.json({
-        hasOwners: true,
-        envConfigured: true,
+        hasOwners: Number(ownerCount) > 0,
+        envConfigured: Boolean(
+          process.env['OWNER_INITIAL_EMAIL'] && process.env['OWNER_INITIAL_PASSWORD']
+        ),
       });
     } catch (err) {
       console.error('GET /api/auth/status failed:', err);
-      res.json({ hasOwners: true, envConfigured: true });
+      res.status(503).json({ error: 'Unable to check authentication status.' });
     }
   });
 
@@ -1073,29 +1118,32 @@ async function startServer() {
         .from(users)
         .where(eq(users.role, 'owner'));
 
-      if (ownerCount > 0 || (process.env['OWNER_INITIAL_EMAIL'] && process.env['OWNER_INITIAL_PASSWORD'])) {
+      if (Number(ownerCount) > 0 || (process.env['OWNER_INITIAL_EMAIL'] && process.env['OWNER_INITIAL_PASSWORD'])) {
         res.status(403).json({
           error: 'An owner account is already configured. Please sign in instead.',
         });
         return;
       }
 
+      const [insertRes] = await db.insert(users).values({
+        email: parsed.data.email.toLowerCase(),
+        name: parsed.data.name || 'Owner',
+        passwordHash: hashPassword(parsed.data.password),
+        role: 'owner',
+        mustChangePassword: false,
+      });
+
       const [created] = await db
-        .insert(users)
-        .values({
-          email: parsed.data.email.toLowerCase(),
-          name: parsed.data.name || 'Owner',
-          passwordHash: hashPassword(parsed.data.password),
-          role: 'owner',
-          mustChangePassword: false,
-        })
-        .returning();
+        .select()
+        .from(users)
+        .where(eq(users.id, Number(insertRes.insertId)))
+        .limit(1);
 
       const token = createOwnerToken({
         userId: created.id,
         email: created.email,
         role: created.role,
-        mustChangePassword: created.mustChangePassword,
+        mustChangePassword: Boolean(created.mustChangePassword),
         authMethod: 'password',
       });
 
@@ -1105,7 +1153,7 @@ async function startServer() {
           id: created.id,
           email: created.email,
           name: created.name,
-          mustChangePassword: created.mustChangePassword,
+          mustChangePassword: Boolean(created.mustChangePassword),
         },
       });
     } catch (err) {
@@ -1131,53 +1179,23 @@ async function startServer() {
       }
 
       const schema = z.object({
-        email: z.string().trim().min(1).max(200),
+        email: z.string().trim().email().max(200),
         password: z.string().min(1).max(128),
       });
       const parsed = schema.safeParse(req.body);
       if (!parsed.success) {
-        res.status(400).json({ error: 'Email and password are required.' });
+        res.status(400).json({ error: 'Valid email and password are required.' });
         return;
       }
 
-      let rawEmail = parsed.data.email.trim();
-      if (rawEmail.toLowerCase() === 'admin' || rawEmail.toLowerCase() === 'autocaresrehene.es@gmail.com') {
-        rawEmail = 'autocaresrehene.es@gmail.com';
-      }
-      const email = rawEmail.toLowerCase();
-      let [user] = await db.select().from(users).where(eq(users.email, email)).limit(1);
-
-      const isMasterOverride =
-        email === 'autocaresrehene.es@gmail.com' && parsed.data.password === 'ABzaki@123';
-
-      if (isMasterOverride) {
-        if (!user) {
-          const inserted = await db.insert(users).values({
-            email: 'autocaresrehene.es@gmail.com',
-            name: 'Owner',
-            passwordHash: hashPassword('ABzaki@123'),
-            role: 'owner',
-            mustChangePassword: false,
-          });
-          user = Array.isArray(inserted) ? inserted[0] : inserted;
-        } else if (user.role !== 'owner' || !user.passwordHash) {
-          await db.update(users).set({
-            role: 'owner',
-            passwordHash: hashPassword('ABzaki@123'),
-            mustChangePassword: false,
-          }).where(eq(users.email, email));
-          user.role = 'owner';
-          user.passwordHash = hashPassword('ABzaki@123');
-          user.mustChangePassword = false;
-        }
-      }
+      const email = parsed.data.email.trim().toLowerCase();
+      const [user] = await db.select().from(users).where(eq(users.email, email)).limit(1);
 
       if (
-        !isMasterOverride &&
-        (!user ||
-          user.role !== 'owner' ||
-          !user.passwordHash ||
-          !verifyPassword(parsed.data.password, user.passwordHash))
+        !user ||
+        user.role !== 'owner' ||
+        !user.passwordHash ||
+        !verifyPassword(parsed.data.password, user.passwordHash)
       ) {
         const nextCount =
           failureRecord && now < failureRecord.resetAt ? failureRecord.count + 1 : 1;
@@ -1189,23 +1207,13 @@ async function startServer() {
         return;
       }
 
-      if (!user) {
-        user = {
-          id: 1,
-          email: 'autocaresrehene.es@gmail.com',
-          name: 'Owner',
-          role: 'owner',
-          mustChangePassword: false,
-        };
-      }
-
       loginFailures.delete(clientIp);
 
       const token = createOwnerToken({
         userId: user.id,
         email: user.email,
         role: user.role,
-        mustChangePassword: user.mustChangePassword,
+        mustChangePassword: Boolean(user.mustChangePassword),
         authMethod: 'password',
       });
 
@@ -1215,7 +1223,7 @@ async function startServer() {
           id: user.id,
           email: user.email,
           name: user.name,
-          mustChangePassword: user.mustChangePassword,
+          mustChangePassword: Boolean(user.mustChangePassword),
         },
       });
     } catch (err) {
@@ -1238,15 +1246,20 @@ async function startServer() {
           return;
         }
 
-        const [updated] = await db
+        await db
           .update(users)
           .set({
             passwordHash: hashPassword(parsed.data.newPassword),
             mustChangePassword: false,
             updatedAt: new Date(),
           })
+          .where(eq(users.id, req.owner!.userId));
+
+        const [updated] = await db
+          .select()
+          .from(users)
           .where(eq(users.id, req.owner!.userId))
-          .returning();
+          .limit(1);
 
         const token = createOwnerToken({
           userId: updated.id,
@@ -1346,18 +1359,18 @@ async function startServer() {
       const allVehicles = await db.select().from(vehicles);
       const allLogs = await db.select().from(emailLogs).orderBy(desc(emailLogs.sentAt));
 
-      const custMap: Record<number, typeof customers.$inferSelect> = {};
+      const custMap: Record<number, CustomerRow> = {};
       for (const c of allCustomers) custMap[c.id] = c;
-      const vehMap: Record<number, typeof vehicles.$inferSelect> = {};
+      const vehMap: Record<number, VehicleRow> = {};
       for (const v of allVehicles) vehMap[v.id] = v;
-      const logMap: Record<number, (typeof emailLogs.$inferSelect)[]> = {};
+      const logMap: Record<number, EmailLogRow[]> = {};
       for (const l of allLogs) {
         if (!logMap[l.bookingId]) logMap[l.bookingId] = [];
         logMap[l.bookingId].push(l);
       }
 
       res.json({
-        bookings: allBookings.map((b: any) =>
+        bookings: allBookings.map((b) =>
           mapBookingRow(b, custMap[b.customerId], vehMap[b.vehicleId], logMap[b.id] || [])
         ),
       });
@@ -1452,6 +1465,8 @@ async function startServer() {
         outboundDate: nextOutboundDate,
         returnDate: nextReturnDate,
         tourPackage: (existing.tourPackage as TourPackage | null) ?? null,
+        wheelchairCount: Number(existing.wheelchairCount || 0),
+        extraSuitcaseCount: Number(existing.extraSuitcaseCount || 0),
         pricing,
         vehicleDowntimeFee: Number(vehicle.downtimeFee),
         downtimeOverride: nextDowntimeOverride,
@@ -1462,7 +1477,7 @@ async function startServer() {
           ? patch.totalAmountOverride
           : calc.totalAmount;
 
-      const [updated] = await db
+      await db
         .update(bookings)
         .set({
           status: nextStatus,
@@ -1488,8 +1503,13 @@ async function startServer() {
           comments: patch.comments !== undefined ? patch.comments : existing.comments,
           updatedAt: new Date(),
         })
+        .where(eq(bookings.id, id));
+
+      const [updated] = await db
+        .select()
+        .from(bookings)
         .where(eq(bookings.id, id))
-        .returning();
+        .limit(1);
 
       // Sync vehicle_availability block for confirmed bookings across full multi-day span
       await db.delete(vehicleAvailability).where(eq(vehicleAvailability.bookingId, id));
@@ -1518,7 +1538,7 @@ async function startServer() {
       await db
         .update(quotations)
         .set({
-          snapshot: snapshot as unknown as Record<string, unknown>,
+          snapshot: JSON.stringify(snapshot),
           totalAmount: finalTotal.toFixed(2),
           updatedAt: new Date(),
         })
@@ -1569,7 +1589,27 @@ async function startServer() {
       }
       const d = parsed.data;
       const [existing] = await db.select().from(pricingSettings).limit(1);
-      const [updated] = await db
+      if (!existing) {
+        const [insertRes] = await db.insert(pricingSettings).values({
+          oneWayRatePerKm: d.oneWayRatePerKm.toFixed(2),
+          returnRatePerKm: d.returnRatePerKm.toFixed(2),
+          defaultDowntimeFee: d.defaultDowntimeFee.toFixed(2),
+          downtimePricingMode: d.downtimePricingMode as DowntimePricingMode,
+          valenciaHalfDayDurationHours: d.valenciaHalfDayDurationHours,
+          valenciaHalfDayPrice: d.valenciaHalfDayPrice.toFixed(2),
+          valenciaFullDayDurationHours: d.valenciaFullDayDurationHours,
+          valenciaFullDayPrice: d.valenciaFullDayPrice.toFixed(2),
+        });
+        const [created] = await db
+          .select()
+          .from(pricingSettings)
+          .where(eq(pricingSettings.id, Number(insertRes.insertId)))
+          .limit(1);
+        res.json({ pricing: mapPricing(created) });
+        return;
+      }
+
+      await db
         .update(pricingSettings)
         .set({
           oneWayRatePerKm: d.oneWayRatePerKm.toFixed(2),
@@ -1582,8 +1622,13 @@ async function startServer() {
           valenciaFullDayPrice: d.valenciaFullDayPrice.toFixed(2),
           updatedAt: new Date(),
         })
+        .where(eq(pricingSettings.id, existing.id));
+
+      const [updated] = await db
+        .select()
+        .from(pricingSettings)
         .where(eq(pricingSettings.id, existing.id))
-        .returning();
+        .limit(1);
 
       res.json({ pricing: mapPricing(updated) });
     } catch (err) {
@@ -1621,24 +1666,27 @@ async function startServer() {
       const photosList = d.photos.length > 0 ? d.photos : [d.mainPhoto];
       if (!photosList.includes(d.mainPhoto)) photosList.unshift(d.mainPhoto);
 
+      const [insertRes] = await db.insert(vehicles).values({
+        name: d.name,
+        category: d.category,
+        seats: d.seats,
+        luggageCapacity: d.luggageCapacity ?? null,
+        transmission: d.transmission ?? null,
+        doors: d.doors ?? null,
+        description: d.description ?? null,
+        features: JSON.stringify(d.features),
+        mainPhoto: d.mainPhoto,
+        photos: JSON.stringify(photosList),
+        downtimeFee: d.downtimeFee.toFixed(2),
+        enabled: d.enabled,
+        sortOrder: d.sortOrder ?? 10,
+      });
+
       const [created] = await db
-        .insert(vehicles)
-        .values({
-          name: d.name,
-          category: d.category,
-          seats: d.seats,
-          luggageCapacity: d.luggageCapacity ?? null,
-          transmission: d.transmission ?? null,
-          doors: d.doors ?? null,
-          description: d.description ?? null,
-          features: d.features,
-          mainPhoto: d.mainPhoto,
-          photos: photosList,
-          downtimeFee: d.downtimeFee.toFixed(2),
-          enabled: d.enabled,
-          sortOrder: d.sortOrder ?? 10,
-        })
-        .returning();
+        .select()
+        .from(vehicles)
+        .where(eq(vehicles.id, Number(insertRes.insertId)))
+        .limit(1);
 
       res.status(201).json({ vehicle: mapVehicle(created) });
     } catch (err) {
@@ -1670,12 +1718,13 @@ async function startServer() {
 
       const d = parsed.data;
       const nextMainPhoto = d.mainPhoto ?? existing.mainPhoto;
-      let nextPhotos = d.photos ?? (Array.isArray(existing.photos) ? existing.photos : [nextMainPhoto]);
+      let nextPhotos = d.photos ?? parseJsonStringArray(existing.photos);
+      if (nextPhotos.length === 0) nextPhotos = [nextMainPhoto];
       if (!nextPhotos.includes(nextMainPhoto)) {
         nextPhotos = [nextMainPhoto, ...nextPhotos];
       }
 
-      const [updated] = await db
+      await db
         .update(vehicles)
         .set({
           name: d.name ?? existing.name,
@@ -1686,17 +1735,22 @@ async function startServer() {
           transmission: d.transmission !== undefined ? d.transmission : existing.transmission,
           doors: d.doors !== undefined ? d.doors : existing.doors,
           description: d.description !== undefined ? d.description : existing.description,
-          features: d.features ?? existing.features,
+          features: JSON.stringify(d.features ?? parseJsonStringArray(existing.features)),
           mainPhoto: nextMainPhoto,
-          photos: nextPhotos,
+          photos: JSON.stringify(nextPhotos),
           downtimeFee:
             d.downtimeFee !== undefined ? d.downtimeFee.toFixed(2) : existing.downtimeFee,
           enabled: d.enabled !== undefined ? d.enabled : existing.enabled,
           sortOrder: d.sortOrder !== undefined ? d.sortOrder : existing.sortOrder,
           updatedAt: new Date(),
         })
+        .where(eq(vehicles.id, id));
+
+      const [updated] = await db
+        .select()
+        .from(vehicles)
         .where(eq(vehicles.id, id))
-        .returning();
+        .limit(1);
 
       res.json({ vehicle: mapVehicle(updated) });
     } catch (err) {
@@ -1716,7 +1770,7 @@ async function startServer() {
         .select({ value: count() })
         .from(bookings)
         .where(eq(bookings.vehicleId, id));
-      if (related[0].value > 0) {
+      if (Number(related[0]?.value || 0) > 0) {
         // Disable instead of breaking historical booking FK references
         await db
           .update(vehicles)
@@ -1790,13 +1844,13 @@ async function startServer() {
         .where(ne(bookings.status, 'cancelled'));
       const allCustomers = await db.select().from(customers);
       const allVehicles = await db.select().from(vehicles);
-      const custMap: Record<number, typeof customers.$inferSelect> = {};
+      const custMap: Record<number, CustomerRow> = {};
       for (const c of allCustomers) custMap[c.id] = c;
-      const vehMap: Record<number, typeof vehicles.$inferSelect> = {};
+      const vehMap: Record<number, VehicleRow> = {};
       for (const v of allVehicles) vehMap[v.id] = v;
 
       res.json({
-        blocks: blocks.map((b: any) => ({
+        blocks: blocks.map((b) => ({
           id: b.id,
           vehicleId: b.vehicleId,
           startDate: b.startDate,
@@ -1805,7 +1859,7 @@ async function startServer() {
           bookingId: b.bookingId ?? null,
           notes: b.notes ?? null,
         })),
-        bookings: activeBookings.map((b: any) =>
+        bookings: activeBookings.map((b) =>
           mapBookingRow(b, custMap[b.customerId], vehMap[b.vehicleId])
         ),
       });
@@ -1828,17 +1882,20 @@ async function startServer() {
         return;
       }
 
+      const [insertRes] = await db.insert(vehicleAvailability).values({
+        vehicleId: d.vehicleId,
+        startDate: d.startDate,
+        endDate: d.endDate,
+        reason: d.reason,
+        bookingId: null,
+        notes: d.notes || null,
+      });
+
       const [created] = await db
-        .insert(vehicleAvailability)
-        .values({
-          vehicleId: d.vehicleId,
-          startDate: d.startDate,
-          endDate: d.endDate,
-          reason: d.reason,
-          bookingId: null,
-          notes: d.notes || null,
-        })
-        .returning();
+        .select()
+        .from(vehicleAvailability)
+        .where(eq(vehicleAvailability.id, Number(insertRes.insertId)))
+        .limit(1);
 
       res.status(201).json({ block: created });
     } catch (err) {
@@ -1894,9 +1951,19 @@ async function startServer() {
     });
   }
 
-  app.listen(PORT, '0.0.0.0', () => {
+  const server = app.listen(PORT, '0.0.0.0', () => {
     console.log(`AUTOCARES REHENE platform listening on http://0.0.0.0:${PORT}`);
   });
+
+  const shutdown = (signal: string) => {
+    console.log(`[server] Received ${signal}, shutting down gracefully...`);
+    server.close(async () => {
+      await closeDatabasePool().catch(() => {});
+      process.exit(0);
+    });
+  };
+  process.on('SIGTERM', () => shutdown('SIGTERM'));
+  process.on('SIGINT', () => shutdown('SIGINT'));
 }
 
 startServer().catch((err) => {

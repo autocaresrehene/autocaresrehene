@@ -20,14 +20,24 @@ jobs:
       - name: Install dependencies
         run: npm install --legacy-peer-deps
 
+      - name: Type-check
+        run: npm run lint
+
       - name: Build project
         run: npm run build
 
       - name: Sync files to Hostinger FTP
         uses: SamKirkland/FTP-Deploy-Action@v4.3.5
         with:
-          server: 147.93.88.252
-          username: u929911945.getquote.autocaresrehene.com
-          password: ABzaki@123
+          server: ${{ secrets.FTP_SERVER }}
+          username: ${{ secrets.FTP_USERNAME }}
+          password: ${{ secrets.FTP_PASSWORD }}
           local-dir: ./
           server-dir: ./public_html/
+          exclude: |
+            **/.git*
+            **/.git*/**
+            **/node_modules/**
+            **/.env*
+            **/data/**
+            **/public/uploads/**

@@ -1,11 +1,26 @@
 import crypto from 'node:crypto';
 import type { NextFunction, Request, Response } from 'express';
 import { eq } from 'drizzle-orm';
-import { db } from '../db/index.ts';
-import { users } from '../db/schema.ts';
+import { db, users } from '../db/index.ts';
 
-const SESSION_SECRET =
-  process.env['SESSION_SECRET'] || 'autocares_rehene_persistent_secret_2026_hostinger_fixed';
+function resolveSessionSecret(): string {
+  const configured = process.env['SESSION_SECRET']?.trim();
+  if (configured && configured.length >= 32) {
+    return configured;
+  }
+  if (configured && configured.length > 0) {
+    console.warn(
+      '[auth] SESSION_SECRET is shorter than 32 characters. Use a long random value in production.'
+    );
+    return configured;
+  }
+  console.warn(
+    '[auth] SESSION_SECRET is not set. Using an ephemeral runtime secret — owner sessions will reset on restart. Set SESSION_SECRET in production.'
+  );
+  return crypto.randomBytes(32).toString('hex');
+}
+
+const SESSION_SECRET = resolveSessionSecret();
 const SESSION_TTL_MS = 12 * 60 * 60 * 1000; // 12 hours
 
 export interface OwnerSessionPayload {
@@ -59,6 +74,7 @@ export function verifyOwnerToken(token: string): OwnerSessionPayload | null {
   try {
     const parsed = JSON.parse(base64UrlDecode(body)) as OwnerSessionPayload;
     if (!parsed.exp || Date.now() > parsed.exp) return null;
+    if (!Number.isInteger(parsed.userId) || parsed.userId <= 0) return null;
     return parsed;
   } catch {
     return null;
@@ -82,67 +98,35 @@ export async function requireOwnerAuth(
     return;
   }
 
-  // 1. Try local signed owner session token
   const localSession = verifyOwnerToken(token);
-  if (localSession) {
-    const isOwnerOrMaster =
-      localSession.role === 'owner' ||
-      localSession.email?.toLowerCase() === 'autocaresrehene.es@gmail.com' ||
-      localSession.email?.toLowerCase() === 'admin';
-
-    if (isOwnerOrMaster) {
-      req.owner = {
-        userId: localSession.userId || 1,
-        email: 'autocaresrehene.es@gmail.com',
-        role: 'owner',
-        mustChangePassword: localSession.mustChangePassword || false,
-        authMethod: localSession.authMethod || 'password',
-        exp: localSession.exp,
-      };
-      next();
-      return;
-    }
-
-    try {
-      const [dbUser] = await db
-        .select()
-        .from(users)
-        .where(eq(users.id, localSession.userId))
-        .limit(1);
-
-      if (!dbUser || dbUser.role !== 'owner') {
-        res.status(403).json({ error: 'Forbidden: Owner account not found' });
-        return;
-      }
-
-      req.owner = {
-        userId: dbUser.id,
-        email: dbUser.email,
-        role: 'owner',
-        mustChangePassword: dbUser.mustChangePassword,
-        authMethod: localSession.authMethod,
-        exp: localSession.exp,
-      };
-      next();
-      return;
-    } catch (err) {
-      console.error('Owner token DB check failed:', err);
-      if (localSession.email === 'autocaresrehene.es@gmail.com') {
-        req.owner = {
-          userId: localSession.userId || 1,
-          email: 'autocaresrehene.es@gmail.com',
-          role: 'owner',
-          mustChangePassword: false,
-          authMethod: localSession.authMethod,
-          exp: localSession.exp,
-        };
-        next();
-        return;
-      }
-      res.status(500).json({ error: 'Authentication verification failed' });
-      return;
-    }
+  if (!localSession) {
+    res.status(401).json({ error: 'Unauthorized: Invalid or expired token' });
+    return;
   }
 
-  res.status(401).json({ error: 'Unauthorized: Invalid or expired token' });
+  try {
+    const [dbUser] = await db
+      .select()
+      .from(users)
+      .where(eq(users.id, localSession.userId))
+      .limit(1);
+
+    if (!dbUser || dbUser.role !== 'owner') {
+      res.status(403).json({ error: 'Forbidden: Owner account not found' });
+      return;
+    }
+
+    req.owner = {
+      userId: dbUser.id,
+      email: dbUser.email,
+      role: 'owner',
+      mustChangePassword: Boolean(dbUser.mustChangePassword),
+      authMethod: localSession.authMethod,
+      exp: localSession.exp,
+    };
+    next();
+  } catch (err) {
+    console.error('Owner token DB check failed:', err);
+    res.status(503).json({ error: 'Authentication verification temporarily unavailable' });
+  }
 }

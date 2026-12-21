@@ -1,557 +1,356 @@
-import fs from 'node:fs';
-import path from 'node:path';
-import * as pgSchema from './schema.ts';
-import mysql from 'mysql2/promise';
+import mysql, { type Pool, type RowDataPacket } from 'mysql2/promise';
+import { drizzle, type MySql2Database } from 'drizzle-orm/mysql2';
+import * as mysqlSchema from './mysql-schema.ts';
 
-let dbInstance: any = null;
-let activeSchema: any = pgSchema;
+export type AppDatabase = MySql2Database<typeof mysqlSchema>;
 
-const fallbackUsers = { name: 'users' };
-const fallbackCustomers = { name: 'customers' };
-const fallbackVehicles = { name: 'vehicles' };
-const fallbackPricingSettings = { name: 'pricing_settings' };
-const fallbackBookings = { name: 'bookings' };
-const fallbackQuotations = { name: 'quotations' };
-const fallbackVehicleAvailability = { name: 'vehicle_availability' };
-const fallbackEmailLogs = { name: 'email_logs' };
+let poolInstance: Pool | null = null;
+let dbInstance: AppDatabase | null = null;
+let schemaReadyPromise: Promise<void> | null = null;
 
-class JsonQueryBuilder {
-  private tableName: string;
-  private operation: 'select' | 'insert' | 'update' | 'delete';
-  private selectFields: any = null;
-  private insertData: any = null;
-  private updateData: any = null;
-  private conflictOpts: any = null;
-  private whereFn: ((row: any) => boolean) | null = null;
-  private limitVal: number | null = null;
+function requireMysqlConfig() {
+  const host = process.env['SQL_HOST']?.trim();
+  const user = process.env['SQL_USER']?.trim();
+  const password = process.env['SQL_PASSWORD'] ?? '';
+  const database = process.env['SQL_DB_NAME']?.trim();
+  const port = Number(process.env['SQL_PORT'] || 3306);
 
-  constructor(tableName: string, operation: 'select' | 'insert' | 'update' | 'delete') {
-    this.tableName = tableName;
-    this.operation = operation;
+  if (!host || !user || !database) {
+    throw new Error(
+      'MySQL database configuration is missing. Set SQL_HOST, SQL_USER, SQL_PASSWORD, and SQL_DB_NAME (and optionally SQL_PORT) in your environment.'
+    );
   }
 
-  from(tableObj: any) {
-    this.tableName = tableObj?.name || this.tableName;
-    return this;
-  }
+  return { host, user, password, database, port };
+}
 
-  values(data: any) {
-    this.insertData = data;
-    return this;
-  }
+export function getPool(): Pool {
+  if (poolInstance) return poolInstance;
+  const cfg = requireMysqlConfig();
+  poolInstance = mysql.createPool({
+    host: cfg.host,
+    user: cfg.user,
+    password: cfg.password,
+    database: cfg.database,
+    port: cfg.port,
+    waitForConnections: true,
+    connectionLimit: Number(process.env['SQL_POOL_LIMIT'] || 10),
+    queueLimit: 0,
+    connectTimeout: 10_000,
+    enableKeepAlive: true,
+    keepAliveInitialDelay: 10_000,
+    charset: 'utf8mb4',
+    timezone: 'Z',
+  });
+  return poolInstance;
+}
 
-  set(data: any) {
-    this.updateData = data;
-    return this;
-  }
+export function getDb(): AppDatabase {
+  if (dbInstance) return dbInstance;
+  dbInstance = drizzle(getPool(), { schema: mysqlSchema, mode: 'default' });
+  return dbInstance;
+}
 
-  onConflictDoUpdate(opts: { target: any; set: any }) {
-    this.conflictOpts = opts;
-    return this;
-  }
+/**
+ * Lazily initialized Proxy so modules can import `db` without failing at import
+ * time when environment variables are loaded later (e.g., unit tests or build steps).
+ * Every database call executes directly against real MySQL via Drizzle ORM —
+ * there is NO silent fallback to a local JSON file.
+ */
+export const db: AppDatabase = new Proxy({} as AppDatabase, {
+  get(_target, prop, receiver) {
+    const realDb = getDb();
+    const value = Reflect.get(realDb as object, prop, receiver);
+    return typeof value === 'function' ? value.bind(realDb) : value;
+  },
+});
 
-  returning() {
-    return this;
-  }
-
-  where(fnOrCondition: any) {
-    this.whereFn = fnOrCondition;
-    return this;
-  }
-
-  limit(n: number) {
-    this.limitVal = n;
-    return this;
-  }
-
-  orderBy(_expr: any) {
-    return this;
-  }
-
-  then(resolve: (val: any) => void, reject: (err: any) => void) {
-    try {
-      const res = jsonDbStore.execute(this);
-      resolve(res);
-    } catch (err) {
-      console.error('JsonQueryBuilder execution error:', err);
-      resolve(this.operation === 'select' ? [] : this.operation === 'insert' ? [this.insertData] : 0);
-    }
+async function ensureColumnExists(
+  pool: Pool,
+  tableName: string,
+  columnName: string,
+  columnDefinitionSql: string
+): Promise<void> {
+  const [rows] = await pool.query<RowDataPacket[]>(
+    `SELECT 1 FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COLUMN_NAME = ? LIMIT 1`,
+    [tableName, columnName]
+  );
+  if (rows.length === 0) {
+    await pool.query(
+      `ALTER TABLE \`${tableName}\` ADD COLUMN \`${columnName}\` ${columnDefinitionSql}`
+    );
+    console.log(`[db] Added missing column ${tableName}.${columnName}`);
   }
 }
 
-class JsonDbStore {
-  private filePath: string;
-  private data: Record<string, any[]> = {};
-
-  constructor() {
-    const dataDir = path.resolve(process.cwd(), 'data');
-    if (!fs.existsSync(dataDir)) {
-      try {
-        fs.mkdirSync(dataDir, { recursive: true });
-      } catch {}
-    }
-    this.filePath = path.resolve(dataDir, 'app.json');
-    this.load();
+async function ensureIndexExists(
+  pool: Pool,
+  tableName: string,
+  indexName: string,
+  indexColumnsSql: string
+): Promise<void> {
+  const [rows] = await pool.query<RowDataPacket[]>(
+    `SELECT 1 FROM INFORMATION_SCHEMA.STATISTICS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND INDEX_NAME = ? LIMIT 1`,
+    [tableName, indexName]
+  );
+  if (rows.length === 0) {
+    await pool.query(
+      `CREATE INDEX \`${indexName}\` ON \`${tableName}\` (${indexColumnsSql})`
+    );
   }
+}
 
-  private load() {
+/**
+ * Ensures all MySQL tables, columns (including wheelchair_count & extra_suitcase_count
+ * for databases created from older schemas), and indexes exist.
+ * Idempotent and safe to run on every server start.
+ */
+export function ensureMysqlSchemaReady(): Promise<void> {
+  if (!schemaReadyPromise) {
+    schemaReadyPromise = (async () => {
+      const pool = getPool();
+
+      // Verify live connection immediately
+      await pool.query('SELECT 1');
+
+      await pool.query(`
+        CREATE TABLE IF NOT EXISTS \`users\` (
+          \`id\` INT NOT NULL AUTO_INCREMENT,
+          \`uid\` VARCHAR(255) DEFAULT NULL,
+          \`email\` VARCHAR(255) NOT NULL,
+          \`name\` VARCHAR(255) DEFAULT NULL,
+          \`password_hash\` TEXT DEFAULT NULL,
+          \`role\` VARCHAR(50) NOT NULL DEFAULT 'owner',
+          \`must_change_password\` BOOLEAN NOT NULL DEFAULT FALSE,
+          \`created_at\` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          \`updated_at\` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+          PRIMARY KEY (\`id\`),
+          UNIQUE KEY \`users_email_unique\` (\`email\`)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+      `);
+
+      await pool.query(`
+        CREATE TABLE IF NOT EXISTS \`customers\` (
+          \`id\` INT NOT NULL AUTO_INCREMENT,
+          \`full_name\` VARCHAR(255) NOT NULL,
+          \`email\` VARCHAR(255) NOT NULL,
+          \`phone\` VARCHAR(50) NOT NULL,
+          \`company_name\` VARCHAR(255) DEFAULT NULL,
+          \`preferred_language\` VARCHAR(10) NOT NULL DEFAULT 'en',
+          \`created_at\` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          \`updated_at\` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+          PRIMARY KEY (\`id\`),
+          UNIQUE KEY \`customers_email_unique\` (\`email\`)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+      `);
+
+      await pool.query(`
+        CREATE TABLE IF NOT EXISTS \`vehicles\` (
+          \`id\` INT NOT NULL AUTO_INCREMENT,
+          \`name\` VARCHAR(255) NOT NULL,
+          \`category\` VARCHAR(100) NOT NULL,
+          \`seats\` INT NOT NULL,
+          \`luggage_capacity\` INT DEFAULT NULL,
+          \`transmission\` VARCHAR(50) DEFAULT NULL,
+          \`doors\` INT DEFAULT NULL,
+          \`description\` TEXT DEFAULT NULL,
+          \`features\` TEXT NOT NULL,
+          \`main_photo\` VARCHAR(500) NOT NULL,
+          \`photos\` TEXT NOT NULL,
+          \`downtime_fee\` DECIMAL(10, 2) NOT NULL DEFAULT 400.00,
+          \`enabled\` BOOLEAN NOT NULL DEFAULT TRUE,
+          \`sort_order\` INT NOT NULL DEFAULT 0,
+          \`created_at\` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          \`updated_at\` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+          PRIMARY KEY (\`id\`)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+      `);
+
+      await pool.query(`
+        CREATE TABLE IF NOT EXISTS \`pricing_settings\` (
+          \`id\` INT NOT NULL AUTO_INCREMENT,
+          \`one_way_rate_per_km\` DECIMAL(10, 2) NOT NULL DEFAULT 3.00,
+          \`return_rate_per_km\` DECIMAL(10, 2) NOT NULL DEFAULT 1.50,
+          \`default_downtime_fee\` DECIMAL(10, 2) NOT NULL DEFAULT 400.00,
+          \`downtime_pricing_mode\` VARCHAR(50) NOT NULL DEFAULT 'fixed',
+          \`valencia_half_day_duration_hours\` INT NOT NULL DEFAULT 5,
+          \`valencia_half_day_price\` DECIMAL(10, 2) NOT NULL DEFAULT 500.00,
+          \`valencia_full_day_duration_hours\` INT NOT NULL DEFAULT 10,
+          \`valencia_full_day_price\` DECIMAL(10, 2) NOT NULL DEFAULT 1000.00,
+          \`updated_at\` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+          PRIMARY KEY (\`id\`)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+      `);
+
+      await pool.query(`
+        CREATE TABLE IF NOT EXISTS \`bookings\` (
+          \`id\` INT NOT NULL AUTO_INCREMENT,
+          \`reference\` VARCHAR(50) NOT NULL,
+          \`customer_id\` INT NOT NULL,
+          \`vehicle_id\` INT NOT NULL,
+          \`trip_type\` VARCHAR(50) NOT NULL,
+          \`tour_package\` VARCHAR(50) DEFAULT NULL,
+          \`departure_location\` TEXT NOT NULL,
+          \`destination\` TEXT NOT NULL,
+          \`intermediate_stops\` TEXT DEFAULT NULL,
+          \`outbound_date\` VARCHAR(20) NOT NULL,
+          \`outbound_time\` VARCHAR(10) NOT NULL,
+          \`return_date\` VARCHAR(20) DEFAULT NULL,
+          \`return_time\` VARCHAR(10) DEFAULT NULL,
+          \`passengers\` INT NOT NULL,
+          \`luggage_count\` INT NOT NULL DEFAULT 0,
+          \`wheelchair_count\` INT NOT NULL DEFAULT 0,
+          \`extra_suitcase_count\` INT NOT NULL DEFAULT 0,
+          \`outbound_distance_km\` DECIMAL(10, 2) NOT NULL DEFAULT 0.00,
+          \`return_distance_km\` DECIMAL(10, 2) NOT NULL DEFAULT 0.00,
+          \`total_distance_km\` DECIMAL(10, 2) NOT NULL DEFAULT 0.00,
+          \`idle_days\` INT NOT NULL DEFAULT 0,
+          \`rate_per_km\` DECIMAL(10, 2) NOT NULL DEFAULT 0.00,
+          \`base_price\` DECIMAL(10, 2) NOT NULL DEFAULT 0.00,
+          \`downtime_charge\` DECIMAL(10, 2) NOT NULL DEFAULT 0.00,
+          \`downtime_override\` DECIMAL(10, 2) DEFAULT NULL,
+          \`fixed_tour_price\` DECIMAL(10, 2) DEFAULT NULL,
+          \`tour_duration_hours\` INT DEFAULT NULL,
+          \`total_amount\` DECIMAL(10, 2) NOT NULL DEFAULT 0.00,
+          \`currency\` VARCHAR(10) NOT NULL DEFAULT 'EUR',
+          \`status\` VARCHAR(50) NOT NULL DEFAULT 'new',
+          \`comments\` TEXT DEFAULT NULL,
+          \`language\` VARCHAR(10) NOT NULL DEFAULT 'en',
+          \`route_polyline\` MEDIUMTEXT DEFAULT NULL,
+          \`created_at\` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          \`updated_at\` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+          PRIMARY KEY (\`id\`),
+          UNIQUE KEY \`bookings_reference_unique\` (\`reference\`),
+          CONSTRAINT \`fk_bookings_customer\` FOREIGN KEY (\`customer_id\`) REFERENCES \`customers\` (\`id\`),
+          CONSTRAINT \`fk_bookings_vehicle\` FOREIGN KEY (\`vehicle_id\`) REFERENCES \`vehicles\` (\`id\`)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+      `);
+
+      await pool.query(`
+        CREATE TABLE IF NOT EXISTS \`quotations\` (
+          \`id\` INT NOT NULL AUTO_INCREMENT,
+          \`booking_id\` INT NOT NULL,
+          \`reference\` VARCHAR(50) NOT NULL,
+          \`version\` INT NOT NULL DEFAULT 1,
+          \`snapshot\` MEDIUMTEXT NOT NULL,
+          \`total_amount\` DECIMAL(10, 2) NOT NULL,
+          \`currency\` VARCHAR(10) NOT NULL DEFAULT 'EUR',
+          \`language\` VARCHAR(10) NOT NULL DEFAULT 'en',
+          \`created_at\` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          \`updated_at\` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+          PRIMARY KEY (\`id\`),
+          UNIQUE KEY \`quotations_reference_unique\` (\`reference\`),
+          CONSTRAINT \`fk_quotations_booking\` FOREIGN KEY (\`booking_id\`) REFERENCES \`bookings\` (\`id\`) ON DELETE CASCADE
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+      `);
+
+      await pool.query(`
+        CREATE TABLE IF NOT EXISTS \`vehicle_availability\` (
+          \`id\` INT NOT NULL AUTO_INCREMENT,
+          \`vehicle_id\` INT NOT NULL,
+          \`start_date\` VARCHAR(20) NOT NULL,
+          \`end_date\` VARCHAR(20) NOT NULL,
+          \`reason\` VARCHAR(50) NOT NULL DEFAULT 'manual_block',
+          \`booking_id\` INT DEFAULT NULL,
+          \`notes\` TEXT DEFAULT NULL,
+          \`created_at\` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          PRIMARY KEY (\`id\`),
+          CONSTRAINT \`fk_availability_vehicle\` FOREIGN KEY (\`vehicle_id\`) REFERENCES \`vehicles\` (\`id\`) ON DELETE CASCADE,
+          CONSTRAINT \`fk_availability_booking\` FOREIGN KEY (\`booking_id\`) REFERENCES \`bookings\` (\`id\`) ON DELETE CASCADE
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+      `);
+
+      await pool.query(`
+        CREATE TABLE IF NOT EXISTS \`email_logs\` (
+          \`id\` INT NOT NULL AUTO_INCREMENT,
+          \`booking_id\` INT NOT NULL,
+          \`quotation_reference\` VARCHAR(50) NOT NULL,
+          \`recipient_email\` TEXT NOT NULL,
+          \`subject\` VARCHAR(255) NOT NULL,
+          \`status\` VARCHAR(50) NOT NULL,
+          \`error_message\` TEXT DEFAULT NULL,
+          \`sent_at\` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          PRIMARY KEY (\`id\`),
+          CONSTRAINT \`fk_email_logs_booking\` FOREIGN KEY (\`booking_id\`) REFERENCES \`bookings\` (\`id\`) ON DELETE CASCADE
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+      `);
+
+      // Forward-migrate older Hostinger MySQL databases missing newer columns
+      await ensureColumnExists(pool, 'bookings', 'wheelchair_count', 'INT NOT NULL DEFAULT 0 AFTER `luggage_count`');
+      await ensureColumnExists(pool, 'bookings', 'extra_suitcase_count', 'INT NOT NULL DEFAULT 0 AFTER `wheelchair_count`');
+      await ensureColumnExists(pool, 'users', 'uid', 'VARCHAR(255) DEFAULT NULL AFTER `id`');
+      await ensureColumnExists(pool, 'users', 'must_change_password', 'BOOLEAN NOT NULL DEFAULT FALSE AFTER `role`');
+
+      // Helpful query indexes for dashboard & availability checks
+      await ensureIndexExists(pool, 'bookings', 'idx_bookings_customer_id', '`customer_id`');
+      await ensureIndexExists(pool, 'bookings', 'idx_bookings_vehicle_id', '`vehicle_id`');
+      await ensureIndexExists(pool, 'bookings', 'idx_bookings_status_created', '`status`, `created_at`');
+      await ensureIndexExists(pool, 'vehicle_availability', 'idx_availability_vehicle_dates', '`vehicle_id`, `start_date`, `end_date`');
+      await ensureIndexExists(pool, 'email_logs', 'idx_email_logs_booking_id', '`booking_id`');
+    })().catch((err) => {
+      schemaReadyPromise = null;
+      throw err;
+    });
+  }
+  return schemaReadyPromise;
+}
+
+export async function closeDatabasePool(): Promise<void> {
+  if (poolInstance) {
+    const p = poolInstance;
+    poolInstance = null;
+    dbInstance = null;
+    schemaReadyPromise = null;
+    await p.end();
+  }
+}
+
+export function parseJsonStringArray(value: unknown): string[] {
+  if (Array.isArray(value)) {
+    return value.filter((item): item is string => typeof item === 'string');
+  }
+  if (typeof value === 'string' && value.trim()) {
     try {
-      if (fs.existsSync(this.filePath)) {
-        const raw = fs.readFileSync(this.filePath, 'utf8');
-        this.data = JSON.parse(raw);
+      const parsed = JSON.parse(value);
+      if (Array.isArray(parsed)) {
+        return parsed.filter((item): item is string => typeof item === 'string');
       }
     } catch {
-      this.data = {};
-    }
-    const tables = ['users', 'customers', 'vehicles', 'pricing_settings', 'bookings', 'quotations', 'vehicle_availability', 'email_logs'];
-    for (const t of tables) {
-      if (!Array.isArray(this.data[t])) {
-        this.data[t] = [];
-      }
+      return [];
     }
   }
+  return [];
+}
 
-  private save() {
+export function parseJsonObject(value: unknown): Record<string, unknown> | null {
+  if (value && typeof value === 'object' && !Array.isArray(value)) {
+    return value as Record<string, unknown>;
+  }
+  if (typeof value === 'string' && value.trim()) {
     try {
-      fs.writeFileSync(this.filePath, JSON.stringify(this.data, null, 2), 'utf8');
-    } catch (err) {
-      console.error('Failed to save JSON DB:', err);
+      const parsed = JSON.parse(value);
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        return parsed as Record<string, unknown>;
+      }
+    } catch {
+      return null;
     }
   }
-
-  select(fields?: any) {
-    return {
-      from: (tableObj: any) => {
-        const name = tableObj?.name || 'unknown';
-        const qb = new JsonQueryBuilder(name, 'select');
-        qb['selectFields'] = fields;
-        return qb;
-      },
-    };
-  }
-
-  insert(tableObj: any) {
-    const name = tableObj?.name || 'unknown';
-    return new JsonQueryBuilder(name, 'insert');
-  }
-
-  update(tableObj: any) {
-    const name = tableObj?.name || 'unknown';
-    return new JsonQueryBuilder(name, 'update');
-  }
-
-  delete(tableObj: any) {
-    const name = tableObj?.name || 'unknown';
-    return new JsonQueryBuilder(name, 'delete');
-  }
-
-  private evaluateWhere(row: any, condition: any): boolean {
-    if (!condition) return true;
-    if (typeof condition === 'function') {
-      return condition(row);
-    }
-    if (Array.isArray(condition)) {
-      return condition.every((c) => this.evaluateWhere(row, c));
-    }
-    if (condition && typeof condition === 'object' && Array.isArray(condition.queryChunks)) {
-      let colName: string | null = null;
-      let paramVal: any = undefined;
-      for (const chunk of condition.queryChunks) {
-        if (chunk && typeof chunk === 'object') {
-          if ('name' in chunk && typeof chunk.name === 'string') {
-            colName = chunk.name;
-          }
-          if ('value' in chunk) {
-            paramVal = chunk.value;
-          }
-        }
-      }
-      if (colName !== null) {
-        const camel = colName.replace(/_([a-z])/g, (_, g) => g.toUpperCase());
-        const snake = colName.replace(/[A-Z]/g, (letter) => `_${letter.toLowerCase()}`);
-        const rowVal = row[colName] ?? row[camel] ?? row[snake];
-        return rowVal === paramVal || String(rowVal) === String(paramVal);
-      }
-    }
-    return true;
-  }
-
-  execute(qb: JsonQueryBuilder): any {
-    this.load();
-    const table = this.data[qb['tableName']] || [];
-
-    if (qb['operation'] === 'select') {
-      let rows = [...table];
-      if (qb['whereFn']) {
-        rows = rows.filter((r) => this.evaluateWhere(r, qb['whereFn']));
-      }
-      if (qb['selectFields'] && typeof qb['selectFields'] === 'object') {
-        if ('value' in qb['selectFields']) {
-          return [{ value: rows.length }];
-        }
-      }
-      if (qb['limitVal'] !== null) {
-        rows = rows.slice(0, qb['limitVal']);
-      }
-      return rows;
-    }
-
-    if (qb['operation'] === 'insert') {
-      const items = Array.isArray(qb['insertData']) ? qb['insertData'] : [qb['insertData']];
-      const inserted = [];
-
-      for (const item of items) {
-        if (qb['conflictOpts'] && qb['tableName'] === 'customers' && item.email) {
-          const existingIdx = table.findIndex((r: any) => r.email?.toLowerCase() === item.email.toLowerCase());
-          if (existingIdx !== -1) {
-            const updated = {
-              ...table[existingIdx],
-              ...qb['conflictOpts'].set,
-              updatedAt: new Date().toISOString(),
-            };
-            table[existingIdx] = updated;
-            inserted.push(updated);
-            continue;
-          }
-        }
-
-        const newItem = {
-          id: table.length > 0 ? Math.max(...table.map((r: any) => r.id || 0)) + 1 : 1,
-          createdAt: new Date().toISOString(),
-          updatedAt: new Date().toISOString(),
-          ...item,
-        };
-        table.push(newItem);
-        inserted.push(newItem);
-      }
-      this.data[qb['tableName']] = table;
-      this.save();
-      return inserted;
-    }
-
-    if (qb['operation'] === 'update') {
-      let count = 0;
-      const updatedRows = [];
-      for (let i = 0; i < table.length; i++) {
-        const row = table[i];
-        if (!qb['whereFn'] || this.evaluateWhere(row, qb['whereFn'])) {
-          const updated = { ...row, ...qb['updateData'], updatedAt: new Date().toISOString() };
-          table[i] = updated;
-          updatedRows.push(updated);
-          count++;
-        }
-      }
-      this.data[qb['tableName']] = table;
-      this.save();
-      return updatedRows.length > 0 ? updatedRows : count;
-    }
-
-    if (qb['operation'] === 'delete') {
-      const initialLen = table.length;
-      const filtered = table.filter((row: any) => {
-        if (!qb['whereFn']) return false;
-        return !this.evaluateWhere(row, qb['whereFn']);
-      });
-      this.data[qb['tableName']] = filtered;
-      this.save();
-      return initialLen - filtered.length;
-    }
-
-    return [];
-  }
+  return null;
 }
 
-const jsonDbStore = new JsonDbStore();
-
-class MysqlQueryBuilder {
-  private tableName: string;
-  private operation: 'select' | 'insert' | 'update' | 'delete';
-  private selectFields: any = null;
-  private insertData: any = null;
-  private updateData: any = null;
-  private conflictOpts: any = null;
-  private whereClause: { sql: string; params: any[] } = { sql: '', params: [] };
-  private limitVal: number | null = null;
-
-  constructor(tableName: string, operation: 'select' | 'insert' | 'update' | 'delete', private pool: any) {
-    this.tableName = tableName;
-    this.operation = operation;
-  }
-
-  from(tableObj: any) {
-    this.tableName = tableObj?.name || this.tableName;
-    return this;
-  }
-
-  values(data: any) {
-    this.insertData = data;
-    return this;
-  }
-
-  set(data: any) {
-    this.updateData = data;
-    return this;
-  }
-
-  onConflictDoUpdate(opts: { target: any; set: any }) {
-    this.conflictOpts = opts;
-    return this;
-  }
-
-  returning() {
-    return this;
-  }
-
-  where(condition: any) {
-    this.whereClause = this.parseCondition(condition);
-    return this;
-  }
-
-  limit(n: number) {
-    this.limitVal = n;
-    return this;
-  }
-
-  orderBy(_expr: any) {
-    return this;
-  }
-
-  private toSnake(str: string): string {
-    return str.replace(/[A-Z]/g, (letter) => `_${letter.toLowerCase()}`);
-  }
-
-  private parseCondition(condition: any): { sql: string; params: any[] } {
-    if (!condition) return { sql: '', params: [] };
-    if (condition && typeof condition === 'object' && Array.isArray(condition.queryChunks)) {
-      let colName: string | null = null;
-      let paramVal: any = undefined;
-      for (const chunk of condition.queryChunks) {
-        if (chunk && typeof chunk === 'object') {
-          if ('name' in chunk && typeof chunk.name === 'string') {
-            colName = chunk.name;
-          }
-          if ('value' in chunk) {
-            paramVal = chunk.value;
-          }
-        }
-      }
-      if (colName !== null) {
-        const snakeCol = this.toSnake(colName);
-        return { sql: `WHERE ${snakeCol} = ?`, params: [paramVal] };
-      }
-    }
-    return { sql: '', params: [] };
-  }
-
-  async then(resolve: (val: any) => void, reject: (err: any) => void) {
-    try {
-      if (this.operation === 'select') {
-        let sql = `SELECT * FROM \`${this.tableName}\``;
-        const params: any[] = [];
-        if (this.whereClause.sql) {
-          sql += ` ${this.whereClause.sql}`;
-          params.push(...this.whereClause.params);
-        }
-        if (this.selectFields && typeof this.selectFields === 'object' && 'value' in this.selectFields) {
-          sql = `SELECT COUNT(*) as value FROM \`${this.tableName}\``;
-          if (this.whereClause.sql) {
-            sql += ` ${this.whereClause.sql}`;
-          }
-          const [rows]: any = await this.pool.query(sql, params);
-          resolve([{ value: Number(rows[0]?.value || 0) }]);
-          return;
-        }
-        if (this.limitVal !== null) {
-          sql += ` LIMIT ?`;
-          params.push(this.limitVal);
-        }
-        const [rows]: any = await this.pool.query(sql, params);
-        const mapped = rows.map((r: any) => {
-          const out: any = {};
-          for (const [k, v] of Object.entries(r)) {
-            const camel = k.replace(/_([a-z])/g, (_, g) => g.toUpperCase());
-            out[camel] = v;
-            out[k] = v;
-          }
-          return out;
-        });
-        resolve(mapped);
-      } else if (this.operation === 'insert') {
-        const items = Array.isArray(this.insertData) ? this.insertData : [this.insertData];
-        const inserted = [];
-        for (const item of items) {
-          const keys = Object.keys(item);
-          const snakeKeys = keys.map((k) => this.toSnake(k));
-          const values = keys.map((k) => {
-            const val = item[k];
-            if (Array.isArray(val)) return JSON.stringify(val);
-            return val;
-          });
-          let sql = `INSERT INTO \`${this.tableName}\` (${snakeKeys.map(k => `\`${k}\``).join(', ')}) VALUES (${keys.map(() => '?').join(', ')})`;
-          if (this.conflictOpts && this.tableName === 'customers' && item.email) {
-            sql += ` ON DUPLICATE KEY UPDATE `;
-            const setKeys = Object.keys(this.conflictOpts.set);
-            sql += setKeys.map(k => `\`${this.toSnake(k)}\` = ?`).join(', ');
-            const setValues = setKeys.map(k => {
-              const val = this.conflictOpts.set[k];
-              return Array.isArray(val) ? JSON.stringify(val) : val;
-            });
-            const [res]: any = await this.pool.query(sql, [...values, ...setValues]);
-            inserted.push({ id: res.insertId || 1, ...item });
-            continue;
-          }
-          const [res]: any = await this.pool.query(sql, values);
-          inserted.push({ id: res.insertId || 1, ...item });
-        }
-        resolve(inserted);
-      } else if (this.operation === 'update') {
-        const updateKeys = Object.keys(this.updateData);
-        const setSql = updateKeys.map(k => `\`${this.toSnake(k)}\` = ?`).join(', ');
-        const setVals = updateKeys.map(k => {
-          const val = this.updateData[k];
-          return Array.isArray(val) ? JSON.stringify(val) : val;
-        });
-        let sql = `UPDATE \`${this.tableName}\` SET ${setSql}`;
-        const params = [...setVals];
-        if (this.whereClause.sql) {
-          sql += ` ${this.whereClause.sql}`;
-          params.push(...this.whereClause.params);
-        }
-        const [res]: any = await this.pool.query(sql, params);
-        resolve(res.affectedRows || 0);
-      } else if (this.operation === 'delete') {
-        let sql = `DELETE FROM \`${this.tableName}\``;
-        const params: any[] = [];
-        if (this.whereClause.sql) {
-          sql += ` ${this.whereClause.sql}`;
-          params.push(...this.whereClause.params);
-        }
-        const [res]: any = await this.pool.query(sql, params);
-        resolve(res.affectedRows || 0);
-      } else {
-        resolve([]);
-      }
-    } catch (err) {
-      console.warn('MySQL query failed, falling back to JSON store:', err);
-      try {
-        const jqb = new JsonQueryBuilder(this.tableName, this.operation);
-        jqb['selectFields'] = this.selectFields;
-        jqb['insertData'] = this.insertData;
-        jqb['updateData'] = this.updateData;
-        jqb['conflictOpts'] = this.conflictOpts;
-        jqb['limitVal'] = this.limitVal;
-        if (this.whereClause.sql && this.whereClause.params.length > 0) {
-          const val = this.whereClause.params[0];
-          jqb.where((r: any) => Object.values(r).some((v) => String(v) === String(val)));
-        }
-        const fallbackRes = jsonDbStore.execute(jqb);
-        resolve(fallbackRes);
-      } catch (fallbackErr) {
-        console.error('Fallback JSON store error:', fallbackErr);
-        resolve(this.operation === 'select' ? [] : this.operation === 'insert' ? [this.insertData] : 0);
-      }
-    }
-  }
+export function isMysqlHealthy(): Promise<boolean> {
+  return getPool()
+    .query('SELECT 1')
+    .then(() => true)
+    .catch(() => false);
 }
 
-class MysqlDirectWrapper {
-  constructor(private pool: any) {}
-
-  select(fields?: any) {
-    return {
-      from: (tableObj: any) => {
-        const name = tableObj?.name || 'unknown';
-        const qb = new MysqlQueryBuilder(name, 'select', this.pool);
-        qb['selectFields'] = fields;
-        return qb;
-      },
-    };
-  }
-
-  insert(tableObj: any) {
-    const name = tableObj?.name || 'unknown';
-    return new MysqlQueryBuilder(name, 'insert', this.pool);
-  }
-
-  update(tableObj: any) {
-    const name = tableObj?.name || 'unknown';
-    return new MysqlQueryBuilder(name, 'update', this.pool);
-  }
-
-  delete(tableObj: any) {
-    const name = tableObj?.name || 'unknown';
-    return new MysqlQueryBuilder(name, 'delete', this.pool);
-  }
-}
-
-export function getDatabase() {
-  if (dbInstance) return { db: dbInstance, schema: activeSchema };
-
-  const sqlHost = process.env['SQL_HOST']?.trim();
-  if (sqlHost) {
-    try {
-      const pool = mysql.createPool({
-        host: sqlHost,
-        user: process.env['SQL_USER'] || 'root',
-        password: process.env['SQL_PASSWORD'] || '',
-        database: process.env['SQL_DB_NAME'] || 'test',
-        port: Number(process.env['SQL_PORT'] || 3306),
-        waitForConnections: true,
-        connectionLimit: 10,
-        queueLimit: 0,
-        connectTimeout: 5000,
-      });
-
-      // Automatically provision tables if missing
-      pool.query(`CREATE TABLE IF NOT EXISTS users (id INT AUTO_INCREMENT PRIMARY KEY, uid VARCHAR(255), email VARCHAR(255) NOT NULL UNIQUE, name VARCHAR(255), password_hash TEXT, role VARCHAR(50) NOT NULL DEFAULT 'owner', must_change_password BOOLEAN NOT NULL DEFAULT FALSE, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP);`).catch(() => {});
-      pool.query(`CREATE TABLE IF NOT EXISTS customers (id INT AUTO_INCREMENT PRIMARY KEY, full_name VARCHAR(255) NOT NULL, email VARCHAR(255) NOT NULL UNIQUE, phone VARCHAR(50) NOT NULL, company_name VARCHAR(255), preferred_language VARCHAR(10) NOT NULL DEFAULT 'en', created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP);`).catch(() => {});
-      pool.query(`CREATE TABLE IF NOT EXISTS vehicles (id INT AUTO_INCREMENT PRIMARY KEY, name VARCHAR(255) NOT NULL, category VARCHAR(100) NOT NULL, seats INT NOT NULL, luggage_capacity INT, transmission VARCHAR(50), doors INT, description TEXT, features TEXT NOT NULL, main_photo VARCHAR(255) NOT NULL, photos TEXT NOT NULL, downtime_fee DECIMAL(10,2) NOT NULL DEFAULT 400.00, enabled BOOLEAN NOT NULL DEFAULT TRUE, sort_order INT NOT NULL DEFAULT 0, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP);`).catch(() => {});
-      pool.query(`CREATE TABLE IF NOT EXISTS pricing_settings (id INT AUTO_INCREMENT PRIMARY KEY, one_way_rate_per_km DECIMAL(10,2) NOT NULL DEFAULT 3.00, return_rate_per_km DECIMAL(10,2) NOT NULL DEFAULT 1.50, default_downtime_fee DECIMAL(10,2) NOT NULL DEFAULT 400.00, downtime_pricing_mode VARCHAR(50) NOT NULL DEFAULT 'fixed', valencia_half_day_duration_hours INT NOT NULL DEFAULT 5, valencia_half_day_price DECIMAL(10,2) NOT NULL DEFAULT 500.00, valencia_full_day_duration_hours INT NOT NULL DEFAULT 10, valencia_full_day_price DECIMAL(10,2) NOT NULL DEFAULT 1000.00, updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP);`).catch(() => {});
-      pool.query(`CREATE TABLE IF NOT EXISTS bookings (id INT AUTO_INCREMENT PRIMARY KEY, reference VARCHAR(50) NOT NULL UNIQUE, customer_id INT NOT NULL, vehicle_id INT NOT NULL, trip_type VARCHAR(50) NOT NULL, tour_package VARCHAR(50), departure_location TEXT NOT NULL, destination TEXT NOT NULL, intermediate_stops TEXT, outbound_date VARCHAR(20) NOT NULL, outbound_time VARCHAR(10) NOT NULL, return_date VARCHAR(20), return_time VARCHAR(10), passengers INT NOT NULL, luggage_count INT NOT NULL DEFAULT 0, outbound_distance_km DECIMAL(10,2) NOT NULL DEFAULT 0.00, return_distance_km DECIMAL(10,2) NOT NULL DEFAULT 0.00, total_distance_km DECIMAL(10,2) NOT NULL DEFAULT 0.00, idle_days INT NOT NULL DEFAULT 0, rate_per_km DECIMAL(10,2) NOT NULL DEFAULT 0.00, base_price DECIMAL(10,2) NOT NULL DEFAULT 0.00, downtime_charge DECIMAL(10,2) NOT NULL DEFAULT 0.00, downtime_override DECIMAL(10,2), fixed_tour_price DECIMAL(10,2), tour_duration_hours INT, total_amount DECIMAL(10,2) NOT NULL DEFAULT 0.00, currency VARCHAR(10) NOT NULL DEFAULT 'EUR', status VARCHAR(50) NOT NULL DEFAULT 'new', comments TEXT, language VARCHAR(10) NOT NULL DEFAULT 'en', route_polyline TEXT, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP);`).catch(() => {});
-      pool.query(`CREATE TABLE IF NOT EXISTS quotations (id INT AUTO_INCREMENT PRIMARY KEY, booking_id INT NOT NULL, reference VARCHAR(50) NOT NULL UNIQUE, version INT NOT NULL DEFAULT 1, snapshot TEXT NOT NULL, total_amount DECIMAL(10,2) NOT NULL, currency VARCHAR(10) NOT NULL DEFAULT 'EUR', language VARCHAR(10) NOT NULL DEFAULT 'en', created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP);`).catch(() => {});
-      pool.query(`CREATE TABLE IF NOT EXISTS vehicle_availability (id INT AUTO_INCREMENT PRIMARY KEY, vehicle_id INT NOT NULL, start_date VARCHAR(20) NOT NULL, end_date VARCHAR(20) NOT NULL, reason VARCHAR(50) NOT NULL DEFAULT 'manual_block', booking_id INT, notes TEXT, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP);`).catch(() => {});
-      pool.query(`CREATE TABLE IF NOT EXISTS email_logs (id INT AUTO_INCREMENT PRIMARY KEY, booking_id INT NOT NULL, quotation_reference VARCHAR(50) NOT NULL, recipient_email TEXT NOT NULL, subject VARCHAR(255) NOT NULL, status VARCHAR(50) NOT NULL, error_message TEXT, sent_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP);`).catch(() => {});
-
-      dbInstance = new MysqlDirectWrapper(pool);
-      activeSchema = {
-        users: { name: 'users' },
-        customers: { name: 'customers' },
-        vehicles: { name: 'vehicles' },
-        pricingSettings: { name: 'pricing_settings' },
-        bookings: { name: 'bookings' },
-        quotations: { name: 'quotations' },
-        vehicleAvailability: { name: 'vehicle_availability' },
-        emailLogs: { name: 'email_logs' },
-      };
-      console.log('Connected to MySQL database with static import & auto provisioning.');
-      return { db: dbInstance, schema: activeSchema };
-    } catch (err) {
-      console.warn('MySQL initialization failed, falling back to JSON store:', err);
-    }
-  }
-
-  dbInstance = jsonDbStore;
-  activeSchema = {
-    users: fallbackUsers,
-    customers: fallbackCustomers,
-    vehicles: fallbackVehicles,
-    pricingSettings: fallbackPricingSettings,
-    bookings: fallbackBookings,
-    quotations: fallbackQuotations,
-    vehicleAvailability: fallbackVehicleAvailability,
-    emailLogs: fallbackEmailLogs,
-  };
-  console.log('Using zero-config pure-JS JSON database fallback.');
-  return { db: dbInstance, schema: activeSchema };
-}
-
-const holder = getDatabase();
-export const db = holder.db;
-export const users = holder.schema.users;
-export const customers = holder.schema.customers;
-export const vehicles = holder.schema.vehicles;
-export const pricingSettings = holder.schema.pricingSettings;
-export const bookings = holder.schema.bookings;
-export const quotations = holder.schema.quotations;
-export const vehicleAvailability = holder.schema.vehicleAvailability;
-export const emailLogs = holder.schema.emailLogs;
+export const users = mysqlSchema.users;
+export const customers = mysqlSchema.customers;
+export const vehicles = mysqlSchema.vehicles;
+export const pricingSettings = mysqlSchema.pricingSettings;
+export const bookings = mysqlSchema.bookings;
+export const quotations = mysqlSchema.quotations;
+export const vehicleAvailability = mysqlSchema.vehicleAvailability;
+export const emailLogs = mysqlSchema.emailLogs;

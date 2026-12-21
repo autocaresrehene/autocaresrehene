@@ -194,7 +194,7 @@ const PDF_LABELS: Record<
     fixedUnit: 'Tarifa fija',
     cancellationTitle: 'CONDICIONES DE CANCELACIÓN',
     cancellationBullets: [
-      '• Cancelación sin coste si se comunica por escrito con 72 horas o más de antelación à la fecha y hora de salida.',
+      '• Cancelación sin coste si se comunica por escrito con 72 horas o más de antelación a la fecha y hora de salida.',
       '• Con menos de 72 horas de antelación, o en caso de no presentación del cliente, se facturará el 100 % del importe.',
       '• Los cambios de fecha, horario o itinerario quedan sujetos a disponibilidad y nuevo presupuesto.',
       '• Si Autocares Rehene no pudiera prestar el servicio por fuerza mayor, ofrecerá alternativa o reembolso íntegro.',
@@ -234,7 +234,7 @@ export async function generateQuotationPdfBuffer(
   return new Promise((resolve, reject) => {
     const doc = new PDFDocument({
       size: 'A4',
-      margin: 32,
+      margins: { top: 28, left: 32, right: 32, bottom: 16 },
       info: {
         Title: `AUTOCARES REHENE Quotation ${snapshot.reference}`,
         Author: 'AUTOCARES REHENE',
@@ -494,11 +494,15 @@ export async function generateQuotationPdfBuffer(
     }
 
     if (snapshot.wheelchairCount > 0) {
+      const expectedWc =
+        snapshot.tripType === 'valencia_tour'
+          ? (snapshot.fixedTourPrice ?? snapshot.basePrice) * 0.30
+          : snapshot.basePrice * 0.30 * snapshot.wheelchairCount;
       lineItems.push({
         desc: lang === 'es' ? 'Recargo Silla de Ruedas (+30%)' : lang === 'fr' ? 'Supplément Fauteuil Roulant (+30%)' : 'Wheelchair User Surcharge (+30%)',
-        qty: `${snapshot.wheelchairCount} user(s)`,
+        qty: snapshot.tripType === 'valencia_tour' ? `${snapshot.wheelchairCount} user(s) (flat +30%)` : `${snapshot.wheelchairCount} user(s)`,
         rate: '30% fare',
-        amount: snapshot.wheelchairSurcharge || (snapshot.basePrice * 0.30 * snapshot.wheelchairCount),
+        amount: snapshot.wheelchairSurcharge || expectedWc,
       });
     }
     if (snapshot.extraSuitcaseCount > 0) {
@@ -553,43 +557,71 @@ export async function generateQuotationPdfBuffer(
         align: 'right',
       });
 
-    // Compact Cancellation & Privacy Notice on Single Page
-    y = totalBarY + 44;
-    doc.font(fontBold).fontSize(7).fillColor(orange).text(L.cancellationTitle, 32, y);
-    y += 9;
-    doc.font(fontRegular).fontSize(5.8).fillColor(charcoal);
+    // Compact Cancellation & Privacy Notice — guaranteed to stay strictly on Page 1
+    const footerTopLimit = doc.page.height - 56; // 785.89pt on A4 (841.89pt)
+    y = Math.min(totalBarY + 46, footerTopLimit - 135);
+    const availableLegalH = Math.max(60, footerTopLimit - 10 - y);
+    const isTight = availableLegalH < 120;
+    const legalTitleSize = isTight ? 6.5 : 7.2;
+    const cancelTextSize = isTight ? 5.6 : 6.2;
+    const privacyTextSize = isTight ? 5.2 : 5.7;
+
+    doc.font(fontBold).fontSize(legalTitleSize).fillColor(orange).text(L.cancellationTitle, 32, y, {
+      width: contentWidth,
+      lineBreak: false,
+    });
+    y += legalTitleSize + 3;
+    doc.font(fontRegular).fontSize(cancelTextSize).fillColor(charcoal);
     for (const bullet of L.cancellationBullets) {
-      doc.text(bullet, 32, y, { width: contentWidth, lineGap: 0.5 });
-      y += doc.heightOfString(bullet, { width: contentWidth, lineGap: 0.5 }) + 2;
+      const h = doc.heightOfString(bullet, { width: contentWidth, lineGap: 0.4 });
+      if (y + h > footerTopLimit - 40) break;
+      doc.text(bullet, 32, y, { width: contentWidth, lineGap: 0.4 });
+      y += h + (isTight ? 1.5 : 2.5);
     }
 
-    y += 3;
-    doc.font(fontBold).fontSize(7).fillColor(orange).text(L.privacyTitle, 32, y);
-    y += 8;
-    doc.font(fontRegular).fontSize(5.2).fillColor(charcoal);
-    for (const para of L.privacyParagraphs) {
-      doc.text(para, 32, y, { width: contentWidth, lineGap: 0.2 });
-      y += doc.heightOfString(para, { width: contentWidth, lineGap: 0.2 }) + 2;
+    y += isTight ? 3 : 6;
+    if (y + legalTitleSize + 18 < footerTopLimit - 8) {
+      doc.font(fontBold).fontSize(legalTitleSize).fillColor(orange).text(L.privacyTitle, 32, y, {
+        width: contentWidth,
+        lineBreak: false,
+      });
+      y += legalTitleSize + 3;
+      doc.font(fontRegular).fontSize(privacyTextSize).fillColor(charcoal);
+      for (const para of L.privacyParagraphs) {
+        const h = doc.heightOfString(para, { width: contentWidth, lineGap: 0.3 });
+        if (y + h > footerTopLimit - 6) break;
+        doc.text(para, 32, y, { width: contentWidth, lineGap: 0.3 });
+        y += h + (isTight ? 1.5 : 2.5);
+      }
     }
 
-    // Single page Footer & Compact Notice at exact bottom
-    const singleFooterY = doc.page.height - 38;
+    // Single-page Footer kept well inside printable A4 margin (never triggers auto page-break)
+    const singleFooterY = doc.page.height - 52; // 789.89pt; bottom margin limit is 825.89pt
     doc
-      .moveTo(32, singleFooterY - 5)
-      .lineTo(pageWidth - 32, singleFooterY - 5)
-      .lineWidth(0.4)
+      .moveTo(32, singleFooterY - 6)
+      .lineTo(pageWidth - 32, singleFooterY - 6)
+      .lineWidth(0.5)
       .strokeColor(border)
       .stroke();
     doc
       .font(fontRegular)
       .fontSize(6.2)
       .fillColor(charcoal)
-      .text(L.footerNote, 32, singleFooterY, { width: contentWidth, align: 'left' });
+      .text(L.footerNote, 32, singleFooterY, {
+        width: contentWidth,
+        height: 22,
+        ellipsis: true,
+        align: 'left',
+      });
     doc
       .font(fontSemiBold)
       .fontSize(6.8)
       .fillColor(black)
-      .text(L.contactLine, 32, singleFooterY + 16, { width: contentWidth, align: 'center' });
+      .text(L.contactLine, 32, singleFooterY + 24, {
+        width: contentWidth,
+        align: 'center',
+        lineBreak: false,
+      });
 
     doc.end();
   });
