@@ -321,6 +321,39 @@ export function ensureMysqlSchemaReady(): Promise<void> {
       await ensureColumnExists(pool, 'users', 'uid', 'VARCHAR(255) DEFAULT NULL');
       await ensureColumnExists(pool, 'users', 'must_change_password', 'BOOLEAN NOT NULL DEFAULT FALSE');
 
+      // Per-bus customizable pricing columns on `vehicles`
+      await ensureColumnExists(pool, 'vehicles', 'pricing_mode', "VARCHAR(20) NOT NULL DEFAULT 'per_km'");
+      await ensureColumnExists(pool, 'vehicles', 'one_way_rate_per_km', 'DECIMAL(10, 4) DEFAULT NULL');
+      await ensureColumnExists(pool, 'vehicles', 'return_rate_per_km', 'DECIMAL(10, 4) DEFAULT NULL');
+      await ensureColumnExists(pool, 'vehicles', 'hourly_rate', 'DECIMAL(10, 2) DEFAULT NULL');
+      await ensureColumnExists(pool, 'vehicles', 'mixed_hourly_rate', 'DECIMAL(10, 2) DEFAULT NULL');
+      await ensureColumnExists(pool, 'vehicles', 'mixed_km_rate', 'DECIMAL(10, 4) DEFAULT NULL');
+      await ensureColumnExists(pool, 'vehicles', 'downtime_pricing_mode', 'VARCHAR(20) DEFAULT NULL');
+      await ensureColumnExists(pool, 'vehicles', 'wheelchair_surcharge_percent', 'DECIMAL(5, 2) NOT NULL DEFAULT 30.00');
+      await ensureColumnExists(pool, 'vehicles', 'wheelchair_surcharge_base', "VARCHAR(20) NOT NULL DEFAULT 'base_only'");
+      await ensureColumnExists(pool, 'vehicles', 'extra_suitcase_fee', 'DECIMAL(10, 2) NOT NULL DEFAULT 5.00');
+      await ensureColumnExists(pool, 'vehicles', 'margin_percent', 'DECIMAL(5, 2) NOT NULL DEFAULT 0.00');
+      await ensureColumnExists(pool, 'vehicles', 'vat_percent', 'DECIMAL(5, 2) NOT NULL DEFAULT 0.00');
+      await ensureColumnExists(pool, 'vehicles', 'tolls_and_parking', 'DECIMAL(10, 2) NOT NULL DEFAULT 0.00');
+      await ensureColumnExists(pool, 'vehicles', 'observatorio_tier', 'VARCHAR(40) DEFAULT NULL');
+      await ensureColumnExists(pool, 'vehicles', 'observatorio_scenario', 'VARCHAR(40) DEFAULT NULL');
+
+      // Per-booking persisted breakdown columns on `bookings`
+      await ensureColumnExists(pool, 'bookings', 'duration_hours', 'DECIMAL(10, 2) NOT NULL DEFAULT 0.00');
+      await ensureColumnExists(pool, 'bookings', 'pricing_mode', "VARCHAR(20) NOT NULL DEFAULT 'per_km'");
+      await ensureColumnExists(pool, 'bookings', 'hourly_rate', 'DECIMAL(10, 2) NOT NULL DEFAULT 0.00');
+      await ensureColumnExists(pool, 'bookings', 'mixed_km_rate', 'DECIMAL(10, 4) NOT NULL DEFAULT 0.0000');
+      await ensureColumnExists(pool, 'bookings', 'wheelchair_surcharge_percent', 'DECIMAL(5, 2) NOT NULL DEFAULT 30.00');
+      await ensureColumnExists(pool, 'bookings', 'wheelchair_surcharge', 'DECIMAL(10, 2) NOT NULL DEFAULT 0.00');
+      await ensureColumnExists(pool, 'bookings', 'extra_suitcase_fee', 'DECIMAL(10, 2) NOT NULL DEFAULT 5.00');
+      await ensureColumnExists(pool, 'bookings', 'extra_suitcase_charge', 'DECIMAL(10, 2) NOT NULL DEFAULT 0.00');
+      await ensureColumnExists(pool, 'bookings', 'tolls_and_parking', 'DECIMAL(10, 2) NOT NULL DEFAULT 0.00');
+      await ensureColumnExists(pool, 'bookings', 'margin_percent', 'DECIMAL(5, 2) NOT NULL DEFAULT 0.00');
+      await ensureColumnExists(pool, 'bookings', 'margin_amount', 'DECIMAL(10, 2) NOT NULL DEFAULT 0.00');
+      await ensureColumnExists(pool, 'bookings', 'subtotal_ex_vat', 'DECIMAL(10, 2) NOT NULL DEFAULT 0.00');
+      await ensureColumnExists(pool, 'bookings', 'vat_percent', 'DECIMAL(5, 2) NOT NULL DEFAULT 0.00');
+      await ensureColumnExists(pool, 'bookings', 'vat_amount', 'DECIMAL(10, 2) NOT NULL DEFAULT 0.00');
+
       // Helpful query indexes for dashboard & availability checks
       await ensureIndexExists(pool, 'bookings', 'idx_bookings_customer_id', '`customer_id`');
       await ensureIndexExists(pool, 'bookings', 'idx_bookings_vehicle_id', '`vehicle_id`');

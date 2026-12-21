@@ -51,11 +51,15 @@ import {
 import type {
   DowntimePricingMode,
   Language,
+  ObservatorioScenario,
+  ObservatorioTier,
   PricingSettings,
   QuotationSnapshot,
   TourPackage,
   TripType,
   Vehicle,
+  VehiclePricingMode,
+  WheelchairSurchargeBase,
 } from './src/types/booking.ts';
 
 const PORT = Number(process.env['PORT'] || 3000);
@@ -151,6 +155,14 @@ function compressionMiddleware(req: Request, res: Response, next: NextFunction):
 
 function mapVehicle(row: VehicleRow): Vehicle {
   const parsedPhotos = parseJsonStringArray(row.photos);
+  const pricingMode: VehiclePricingMode =
+    row.pricingMode === 'mixed' || row.pricingMode === 'per_hour' ? row.pricingMode : 'per_km';
+  const downtimePricingMode: DowntimePricingMode | null =
+    row.downtimePricingMode === 'fixed' || row.downtimePricingMode === 'per_idle_day'
+      ? row.downtimePricingMode
+      : null;
+  const wheelchairSurchargeBase: WheelchairSurchargeBase =
+    row.wheelchairSurchargeBase === 'total' ? 'total' : 'base_only';
   return {
     id: row.id,
     name: row.name,
@@ -164,6 +176,32 @@ function mapVehicle(row: VehicleRow): Vehicle {
     mainPhoto: row.mainPhoto,
     photos: parsedPhotos.length > 0 ? parsedPhotos : [row.mainPhoto],
     downtimeFee: Number(row.downtimeFee),
+    pricingMode,
+    oneWayRatePerKm: row.oneWayRatePerKm !== null && row.oneWayRatePerKm !== undefined ? Number(row.oneWayRatePerKm) : null,
+    returnRatePerKm: row.returnRatePerKm !== null && row.returnRatePerKm !== undefined ? Number(row.returnRatePerKm) : null,
+    hourlyRate: row.hourlyRate !== null && row.hourlyRate !== undefined ? Number(row.hourlyRate) : null,
+    mixedHourlyRate: row.mixedHourlyRate !== null && row.mixedHourlyRate !== undefined ? Number(row.mixedHourlyRate) : null,
+    mixedKmRate: row.mixedKmRate !== null && row.mixedKmRate !== undefined ? Number(row.mixedKmRate) : null,
+    downtimePricingMode,
+    wheelchairSurchargePercent:
+      row.wheelchairSurchargePercent !== null && row.wheelchairSurchargePercent !== undefined
+        ? Number(row.wheelchairSurchargePercent)
+        : 30,
+    wheelchairSurchargeBase,
+    extraSuitcaseFee:
+      row.extraSuitcaseFee !== null && row.extraSuitcaseFee !== undefined
+        ? Number(row.extraSuitcaseFee)
+        : 5,
+    marginPercent:
+      row.marginPercent !== null && row.marginPercent !== undefined ? Number(row.marginPercent) : 0,
+    vatPercent:
+      row.vatPercent !== null && row.vatPercent !== undefined ? Number(row.vatPercent) : 0,
+    tollsAndParking:
+      row.tollsAndParking !== null && row.tollsAndParking !== undefined
+        ? Number(row.tollsAndParking)
+        : 0,
+    observatorioTier: (row.observatorioTier as ObservatorioTier | null) ?? null,
+    observatorioScenario: (row.observatorioScenario as ObservatorioScenario | null) ?? null,
     enabled: Boolean(row.enabled),
     sortOrder: row.sortOrder,
   };
@@ -221,11 +259,25 @@ function mapBookingRow(
     outboundDistanceKm: Number(b.outboundDistanceKm),
     returnDistanceKm: Number(b.returnDistanceKm),
     totalDistanceKm: Number(b.totalDistanceKm),
+    durationHours: Number(b.durationHours || 0),
     idleDays: b.idleDays,
+    pricingMode: (b.pricingMode === 'mixed' || b.pricingMode === 'per_hour' ? b.pricingMode : 'per_km') as VehiclePricingMode,
     ratePerKm: Number(b.ratePerKm),
+    hourlyRate: Number(b.hourlyRate || 0),
+    mixedKmRate: Number(b.mixedKmRate || 0),
     basePrice: Number(b.basePrice),
     downtimeCharge: Number(b.downtimeCharge),
     downtimeOverride: b.downtimeOverride !== null ? Number(b.downtimeOverride) : null,
+    wheelchairSurchargePercent: Number(b.wheelchairSurchargePercent ?? 30),
+    wheelchairSurcharge: Number(b.wheelchairSurcharge || 0),
+    extraSuitcaseFee: Number(b.extraSuitcaseFee ?? 5),
+    extraSuitcaseCharge: Number(b.extraSuitcaseCharge || 0),
+    tollsAndParking: Number(b.tollsAndParking || 0),
+    marginPercent: Number(b.marginPercent || 0),
+    marginAmount: Number(b.marginAmount || 0),
+    subtotalExVat: Number(b.subtotalExVat || b.totalAmount),
+    vatPercent: Number(b.vatPercent || 0),
+    vatAmount: Number(b.vatAmount || 0),
     fixedTourPrice: b.fixedTourPrice !== null ? Number(b.fixedTourPrice) : null,
     tourDurationHours: b.tourDurationHours ?? null,
     totalAmount: Number(b.totalAmount),
@@ -263,16 +315,37 @@ function mapBookingRow(
 function buildSnapshotFromEntities(
   b: BookingRow,
   customer: Pick<CustomerRow, 'fullName' | 'email' | 'phone' | 'companyName'>,
-  vehicle: Pick<VehicleRow, 'id' | 'name' | 'category' | 'seats'>,
+  vehicle: Pick<VehicleRow, 'id' | 'name' | 'category' | 'seats'> & Partial<Pick<VehicleRow, 'downtimePricingMode' | 'wheelchairSurchargeBase' | 'wheelchairSurchargePercent' | 'extraSuitcaseFee'>>,
   pricing: PricingSettings
 ): QuotationSnapshot {
   const wcCount = Math.max(0, Number(b.wheelchairCount || 0));
   const scCount = Math.max(0, Number(b.extraSuitcaseCount || 0));
+  const wcPercent = Number(b.wheelchairSurchargePercent ?? vehicle.wheelchairSurchargePercent ?? 30);
+  const wcBase: WheelchairSurchargeBase = vehicle.wheelchairSurchargeBase === 'total' ? 'total' : 'base_only';
   const baseForWc = b.tripType === 'valencia_tour' ? Number(b.fixedTourPrice || b.basePrice || 0) : Number(b.basePrice || 0);
+  const wcTarget = wcBase === 'total' ? baseForWc + Number(b.downtimeCharge || 0) : baseForWc;
+  // Strictly flat % once per booking (1, 5, or 20 users = same %)
+  const storedWcSurcharge = Number(b.wheelchairSurcharge || 0);
   const wheelchairSurcharge =
     wcCount > 0
-      ? Math.round((b.tripType === 'valencia_tour' ? baseForWc * 0.30 : baseForWc * 0.30 * wcCount) * 100) / 100
+      ? storedWcSurcharge > 0
+        ? storedWcSurcharge
+        : Math.round(wcTarget * (wcPercent / 100) * 100) / 100
       : 0;
+  const extraSuitcaseFee = Number(b.extraSuitcaseFee ?? vehicle.extraSuitcaseFee ?? 5);
+  const storedScCharge = Number(b.extraSuitcaseCharge || 0);
+  const extraSuitcaseCharge =
+    scCount > 0
+      ? storedScCharge > 0
+        ? storedScCharge
+        : Math.round(scCount * extraSuitcaseFee * 100) / 100
+      : 0;
+  const pricingMode: VehiclePricingMode =
+    b.pricingMode === 'mixed' || b.pricingMode === 'per_hour' ? b.pricingMode : 'per_km';
+  const effectiveDowntimeMode: DowntimePricingMode =
+    vehicle.downtimePricingMode === 'fixed' || vehicle.downtimePricingMode === 'per_idle_day'
+      ? vehicle.downtimePricingMode
+      : pricing.downtimePricingMode;
   return {
     reference: b.reference,
     quotationDate: safeToIsoString(b.createdAt).slice(0, 10),
@@ -290,19 +363,32 @@ function buildSnapshotFromEntities(
     luggageCount: b.luggageCount,
     wheelchairCount: wcCount,
     extraSuitcaseCount: scCount,
+    wheelchairSurchargePercent: wcPercent,
+    wheelchairSurchargeBase: wcBase,
     wheelchairSurcharge,
-    extraSuitcaseCharge: Math.round(scCount * 5 * 100) / 100,
+    extraSuitcaseFee,
+    extraSuitcaseCharge,
     vehicleName: vehicle.name,
     vehicleCategory: vehicle.category,
     vehicleSeats: vehicle.seats,
     outboundDistanceKm: Number(b.outboundDistanceKm),
     returnDistanceKm: Number(b.returnDistanceKm),
     totalDistanceKm: Number(b.totalDistanceKm),
+    durationHours: Number(b.durationHours || 0),
     idleDays: b.idleDays,
+    pricingMode,
     ratePerKm: Number(b.ratePerKm),
+    hourlyRate: Number(b.hourlyRate || 0),
+    mixedKmRate: Number(b.mixedKmRate || 0),
     basePrice: Number(b.basePrice),
     downtimeCharge: Number(b.downtimeCharge),
-    downtimePricingMode: pricing.downtimePricingMode,
+    tollsAndParking: Number(b.tollsAndParking || 0),
+    marginPercent: Number(b.marginPercent || 0),
+    marginAmount: Number(b.marginAmount || 0),
+    subtotalExVat: Number(b.subtotalExVat || b.totalAmount),
+    vatPercent: Number(b.vatPercent || 0),
+    vatAmount: Number(b.vatAmount || 0),
+    downtimePricingMode: effectiveDowntimeMode,
     fixedTourPrice: b.fixedTourPrice !== null ? Number(b.fixedTourPrice) : null,
     totalAmount: Number(b.totalAmount),
     currency: b.currency,
@@ -336,7 +422,10 @@ function normalizeQuotationSnapshot(s: any): QuotationSnapshot {
     luggageCount: Number(s?.luggageCount || 0),
     wheelchairCount: Number(s?.wheelchairCount || 0),
     extraSuitcaseCount: Number(s?.extraSuitcaseCount || 0),
+    wheelchairSurchargePercent: Number(s?.wheelchairSurchargePercent ?? 30),
+    wheelchairSurchargeBase: s?.wheelchairSurchargeBase === 'total' ? 'total' : 'base_only',
     wheelchairSurcharge: Number(s?.wheelchairSurcharge || 0),
+    extraSuitcaseFee: Number(s?.extraSuitcaseFee ?? 5),
     extraSuitcaseCharge: Number(s?.extraSuitcaseCharge || 0),
     vehicleName: s?.vehicleName || 'Coach',
     vehicleCategory: s?.vehicleCategory || 'Touring Coach',
@@ -344,10 +433,20 @@ function normalizeQuotationSnapshot(s: any): QuotationSnapshot {
     outboundDistanceKm: Number(s?.outboundDistanceKm || 0),
     returnDistanceKm: Number(s?.returnDistanceKm || 0),
     totalDistanceKm: Number(s?.totalDistanceKm || 0),
+    durationHours: Number(s?.durationHours || 0),
     idleDays: Number(s?.idleDays || 0),
-    ratePerKm: Number(s?.ratePerKm || 3.0),
+    pricingMode: s?.pricingMode === 'mixed' || s?.pricingMode === 'per_hour' ? s.pricingMode : 'per_km',
+    ratePerKm: Number(s?.ratePerKm || 0),
+    hourlyRate: Number(s?.hourlyRate || 0),
+    mixedKmRate: Number(s?.mixedKmRate || 0),
     basePrice: Number(s?.basePrice || 0),
     downtimeCharge: Number(s?.downtimeCharge || 0),
+    tollsAndParking: Number(s?.tollsAndParking || 0),
+    marginPercent: Number(s?.marginPercent || 0),
+    marginAmount: Number(s?.marginAmount || 0),
+    subtotalExVat: Number(s?.subtotalExVat ?? s?.totalAmount ?? 0),
+    vatPercent: Number(s?.vatPercent || 0),
+    vatAmount: Number(s?.vatAmount || 0),
     downtimePricingMode: s?.downtimePricingMode || 'fixed',
     fixedTourPrice: s?.fixedTourPrice !== null && s?.fixedTourPrice !== undefined ? Number(s.fixedTourPrice) : null,
     totalAmount: Number(s?.totalAmount || 0),
@@ -470,6 +569,7 @@ const createBookingSchema = z.object({
   vehicleId: z.number().int().positive(),
   outboundDistanceKm: z.number().min(0).max(20000).default(0),
   returnDistanceKm: z.number().min(0).max(20000).optional(),
+  durationMinutes: z.number().min(0).max(20000).optional(),
   routePolyline: z.string().max(100000).nullable().optional(),
   language: z.enum(['en', 'fr', 'es']).default('en'),
   customer: z.object({
@@ -511,6 +611,21 @@ const vehicleUpsertSchema = z.object({
   mainPhoto: safeAssetUrlSchema,
   photos: z.array(safeAssetUrlSchema).max(20).default([]),
   downtimeFee: z.number().min(0).max(50000).default(400),
+  pricingMode: z.enum(['per_km', 'mixed', 'per_hour']).default('per_km'),
+  oneWayRatePerKm: z.number().min(0).max(100).nullable().optional(),
+  returnRatePerKm: z.number().min(0).max(100).nullable().optional(),
+  hourlyRate: z.number().min(0).max(5000).nullable().optional(),
+  mixedHourlyRate: z.number().min(0).max(5000).nullable().optional(),
+  mixedKmRate: z.number().min(0).max(100).nullable().optional(),
+  downtimePricingMode: z.enum(['fixed', 'per_idle_day']).nullable().optional(),
+  wheelchairSurchargePercent: z.number().min(0).max(200).default(30),
+  wheelchairSurchargeBase: z.enum(['base_only', 'total']).default('base_only'),
+  extraSuitcaseFee: z.number().min(0).max(500).default(5),
+  marginPercent: z.number().min(0).max(200).default(0),
+  vatPercent: z.number().min(0).max(50).default(0),
+  tollsAndParking: z.number().min(0).max(50000).default(0),
+  observatorioTier: z.enum(['over_55', '39_55', '26_38', '10_25', 'custom']).nullable().optional(),
+  observatorioScenario: z.enum(['bajo', 'media', 'alto', 'custom']).nullable().optional(),
   enabled: z.boolean().default(true),
   sortOrder: z.number().int().min(0).max(1000).optional(),
 });
@@ -531,6 +646,7 @@ const bookingPatchSchema = z.object({
   outboundDistanceKm: z.number().min(0).max(20000).optional(),
   returnDistanceKm: z.number().min(0).max(20000).optional(),
   downtimeOverride: z.number().min(0).max(50000).nullable().optional(),
+  tollsAndParking: z.number().min(0).max(50000).nullable().optional(),
   totalAmountOverride: z.number().min(0).max(500000).nullable().optional(),
   comments: z.string().trim().max(2000).nullable().optional(),
 });
@@ -765,6 +881,7 @@ async function startServer() {
             valenciaFullDayPrice: 1000.00,
           };
 
+      const mappedVehicle = mapVehicle(vehicle);
       const calc = calculateQuotationPrice({
         tripType: data.tripType,
         outboundDistanceKm: data.outboundDistanceKm,
@@ -772,13 +889,18 @@ async function startServer() {
           data.tripType === 'return'
             ? data.returnDistanceKm ?? data.outboundDistanceKm
             : 0,
+        durationHours:
+          data.durationMinutes && data.durationMinutes > 0
+            ? data.durationMinutes / 60
+            : undefined,
         outboundDate: data.outboundDate,
         returnDate: data.tripType === 'return' ? data.returnDate : null,
         tourPackage: data.tripType === 'valencia_tour' ? data.tourPackage ?? 'half_day' : null,
         wheelchairCount: data.wheelchairCount,
         extraSuitcaseCount: data.extraSuitcaseCount,
         pricing,
-        vehicleDowntimeFee: Number(vehicle.downtimeFee),
+        vehicle: mappedVehicle,
+        vehicleDowntimeFee: mappedVehicle.downtimeFee,
       });
 
       const normalizedEmail = data.customer.email.toLowerCase();
@@ -848,11 +970,25 @@ async function startServer() {
           outboundDistanceKm: calc.outboundDistanceKm.toFixed(2),
           returnDistanceKm: calc.returnDistanceKm.toFixed(2),
           totalDistanceKm: calc.totalDistanceKm.toFixed(2),
+          durationHours: calc.durationHours.toFixed(2),
           idleDays: calc.idleDays,
-          ratePerKm: calc.ratePerKm.toFixed(2),
+          pricingMode: calc.pricingMode,
+          ratePerKm: calc.ratePerKm.toFixed(4),
+          hourlyRate: calc.hourlyRate.toFixed(2),
+          mixedKmRate: calc.mixedKmRate.toFixed(4),
           basePrice: calc.basePrice.toFixed(2),
           downtimeCharge: calc.downtimeCharge.toFixed(2),
           downtimeOverride: null,
+          wheelchairSurchargePercent: calc.wheelchairSurchargePercent.toFixed(2),
+          wheelchairSurcharge: calc.wheelchairSurcharge.toFixed(2),
+          extraSuitcaseFee: calc.extraSuitcaseFee.toFixed(2),
+          extraSuitcaseCharge: calc.extraSuitcaseCharge.toFixed(2),
+          tollsAndParking: calc.tollsAndParking.toFixed(2),
+          marginPercent: calc.marginPercent.toFixed(2),
+          marginAmount: calc.marginAmount.toFixed(2),
+          subtotalExVat: calc.subtotalExVat.toFixed(2),
+          vatPercent: calc.vatPercent.toFixed(2),
+          vatAmount: calc.vatAmount.toFixed(2),
           fixedTourPrice:
             calc.fixedTourPrice !== null ? calc.fixedTourPrice.toFixed(2) : null,
           tourDurationHours: calc.tourDurationHours,
@@ -1460,18 +1596,26 @@ async function startServer() {
         }
       }
 
+      const nextTollsAndParking =
+        patch.tollsAndParking !== undefined
+          ? patch.tollsAndParking ?? 0
+          : Number(existing.tollsAndParking || 0);
+      const mappedEditVehicle = mapVehicle(vehicle);
       const calc = calculateQuotationPrice({
         tripType: existing.tripType as TripType,
         outboundDistanceKm: nextOutboundKm,
         returnDistanceKm: nextReturnKm,
+        durationHours: Number(existing.durationHours || 0) > 0 ? Number(existing.durationHours) : undefined,
         outboundDate: nextOutboundDate,
         returnDate: nextReturnDate,
         tourPackage: (existing.tourPackage as TourPackage | null) ?? null,
         wheelchairCount: Number(existing.wheelchairCount || 0),
         extraSuitcaseCount: Number(existing.extraSuitcaseCount || 0),
         pricing,
-        vehicleDowntimeFee: Number(vehicle.downtimeFee),
+        vehicle: mappedEditVehicle,
+        vehicleDowntimeFee: mappedEditVehicle.downtimeFee,
         downtimeOverride: nextDowntimeOverride,
+        tollsAndParkingOverride: nextTollsAndParking,
       });
 
       const finalTotal =
@@ -1495,12 +1639,26 @@ async function startServer() {
           outboundDistanceKm: calc.outboundDistanceKm.toFixed(2),
           returnDistanceKm: calc.returnDistanceKm.toFixed(2),
           totalDistanceKm: calc.totalDistanceKm.toFixed(2),
+          durationHours: calc.durationHours.toFixed(2),
           idleDays: calc.idleDays,
-          ratePerKm: calc.ratePerKm.toFixed(2),
+          pricingMode: calc.pricingMode,
+          ratePerKm: calc.ratePerKm.toFixed(4),
+          hourlyRate: calc.hourlyRate.toFixed(2),
+          mixedKmRate: calc.mixedKmRate.toFixed(4),
           basePrice: calc.basePrice.toFixed(2),
           downtimeCharge: calc.downtimeCharge.toFixed(2),
           downtimeOverride:
             nextDowntimeOverride !== null ? nextDowntimeOverride.toFixed(2) : null,
+          wheelchairSurchargePercent: calc.wheelchairSurchargePercent.toFixed(2),
+          wheelchairSurcharge: calc.wheelchairSurcharge.toFixed(2),
+          extraSuitcaseFee: calc.extraSuitcaseFee.toFixed(2),
+          extraSuitcaseCharge: calc.extraSuitcaseCharge.toFixed(2),
+          tollsAndParking: calc.tollsAndParking.toFixed(2),
+          marginPercent: calc.marginPercent.toFixed(2),
+          marginAmount: calc.marginAmount.toFixed(2),
+          subtotalExVat: calc.subtotalExVat.toFixed(2),
+          vatPercent: calc.vatPercent.toFixed(2),
+          vatAmount: calc.vatAmount.toFixed(2),
           totalAmount: finalTotal.toFixed(2),
           comments: patch.comments !== undefined ? patch.comments : existing.comments,
           updatedAt: new Date(),
@@ -1680,6 +1838,21 @@ async function startServer() {
         mainPhoto: d.mainPhoto,
         photos: JSON.stringify(photosList),
         downtimeFee: d.downtimeFee.toFixed(2),
+        pricingMode: d.pricingMode,
+        oneWayRatePerKm: d.oneWayRatePerKm !== undefined && d.oneWayRatePerKm !== null ? d.oneWayRatePerKm.toFixed(4) : null,
+        returnRatePerKm: d.returnRatePerKm !== undefined && d.returnRatePerKm !== null ? d.returnRatePerKm.toFixed(4) : null,
+        hourlyRate: d.hourlyRate !== undefined && d.hourlyRate !== null ? d.hourlyRate.toFixed(2) : null,
+        mixedHourlyRate: d.mixedHourlyRate !== undefined && d.mixedHourlyRate !== null ? d.mixedHourlyRate.toFixed(2) : null,
+        mixedKmRate: d.mixedKmRate !== undefined && d.mixedKmRate !== null ? d.mixedKmRate.toFixed(4) : null,
+        downtimePricingMode: d.downtimePricingMode ?? null,
+        wheelchairSurchargePercent: d.wheelchairSurchargePercent.toFixed(2),
+        wheelchairSurchargeBase: d.wheelchairSurchargeBase,
+        extraSuitcaseFee: d.extraSuitcaseFee.toFixed(2),
+        marginPercent: d.marginPercent.toFixed(2),
+        vatPercent: d.vatPercent.toFixed(2),
+        tollsAndParking: d.tollsAndParking.toFixed(2),
+        observatorioTier: d.observatorioTier ?? null,
+        observatorioScenario: d.observatorioScenario ?? null,
         enabled: d.enabled,
         sortOrder: d.sortOrder ?? 10,
       });
@@ -1742,6 +1915,65 @@ async function startServer() {
           photos: JSON.stringify(nextPhotos),
           downtimeFee:
             d.downtimeFee !== undefined ? d.downtimeFee.toFixed(2) : existing.downtimeFee,
+          pricingMode: d.pricingMode ?? existing.pricingMode,
+          oneWayRatePerKm:
+            d.oneWayRatePerKm !== undefined
+              ? d.oneWayRatePerKm !== null
+                ? d.oneWayRatePerKm.toFixed(4)
+                : null
+              : existing.oneWayRatePerKm,
+          returnRatePerKm:
+            d.returnRatePerKm !== undefined
+              ? d.returnRatePerKm !== null
+                ? d.returnRatePerKm.toFixed(4)
+                : null
+              : existing.returnRatePerKm,
+          hourlyRate:
+            d.hourlyRate !== undefined
+              ? d.hourlyRate !== null
+                ? d.hourlyRate.toFixed(2)
+                : null
+              : existing.hourlyRate,
+          mixedHourlyRate:
+            d.mixedHourlyRate !== undefined
+              ? d.mixedHourlyRate !== null
+                ? d.mixedHourlyRate.toFixed(2)
+                : null
+              : existing.mixedHourlyRate,
+          mixedKmRate:
+            d.mixedKmRate !== undefined
+              ? d.mixedKmRate !== null
+                ? d.mixedKmRate.toFixed(4)
+                : null
+              : existing.mixedKmRate,
+          downtimePricingMode:
+            d.downtimePricingMode !== undefined ? d.downtimePricingMode : existing.downtimePricingMode,
+          wheelchairSurchargePercent:
+            d.wheelchairSurchargePercent !== undefined
+              ? d.wheelchairSurchargePercent.toFixed(2)
+              : existing.wheelchairSurchargePercent,
+          wheelchairSurchargeBase:
+            d.wheelchairSurchargeBase ?? existing.wheelchairSurchargeBase,
+          extraSuitcaseFee:
+            d.extraSuitcaseFee !== undefined
+              ? d.extraSuitcaseFee.toFixed(2)
+              : existing.extraSuitcaseFee,
+          marginPercent:
+            d.marginPercent !== undefined
+              ? d.marginPercent.toFixed(2)
+              : existing.marginPercent,
+          vatPercent:
+            d.vatPercent !== undefined
+              ? d.vatPercent.toFixed(2)
+              : existing.vatPercent,
+          tollsAndParking:
+            d.tollsAndParking !== undefined
+              ? d.tollsAndParking.toFixed(2)
+              : existing.tollsAndParking,
+          observatorioTier:
+            d.observatorioTier !== undefined ? d.observatorioTier : existing.observatorioTier,
+          observatorioScenario:
+            d.observatorioScenario !== undefined ? d.observatorioScenario : existing.observatorioScenario,
           enabled: d.enabled !== undefined ? d.enabled : existing.enabled,
           sortOrder: d.sortOrder !== undefined ? d.sortOrder : existing.sortOrder,
           updatedAt: new Date(),

@@ -6,6 +6,14 @@ export type TourPackage = 'half_day' | 'full_day';
 
 export type DowntimePricingMode = 'fixed' | 'per_idle_day';
 
+export type VehiclePricingMode = 'per_km' | 'mixed' | 'per_hour';
+
+export type WheelchairSurchargeBase = 'base_only' | 'total';
+
+export type ObservatorioTier = 'over_55' | '39_55' | '26_38' | '10_25' | 'custom';
+
+export type ObservatorioScenario = 'bajo' | 'media' | 'alto' | 'custom';
+
 export type BookingStatus =
   | 'new'
   | 'pending'
@@ -27,6 +35,22 @@ export interface Vehicle {
   mainPhoto: string;
   photos: string[];
   downtimeFee: number;
+  // Per-bus customizable pricing configuration
+  pricingMode: VehiclePricingMode;
+  oneWayRatePerKm: number | null;
+  returnRatePerKm: number | null;
+  hourlyRate: number | null;
+  mixedHourlyRate: number | null;
+  mixedKmRate: number | null;
+  downtimePricingMode: DowntimePricingMode | null;
+  wheelchairSurchargePercent: number;
+  wheelchairSurchargeBase: WheelchairSurchargeBase;
+  extraSuitcaseFee: number;
+  marginPercent: number;
+  vatPercent: number;
+  tollsAndParking: number;
+  observatorioTier: ObservatorioTier | null;
+  observatorioScenario: ObservatorioScenario | null;
   enabled: boolean;
   sortOrder: number;
 }
@@ -85,12 +109,25 @@ export interface QuotationSnapshot {
   outboundDistanceKm: number;
   returnDistanceKm: number;
   totalDistanceKm: number;
+  durationHours: number;
   idleDays: number;
+  pricingMode: VehiclePricingMode;
   ratePerKm: number;
+  hourlyRate: number;
+  mixedKmRate: number;
   basePrice: number;
   downtimeCharge: number;
+  wheelchairSurchargePercent: number;
+  wheelchairSurchargeBase: WheelchairSurchargeBase;
   wheelchairSurcharge: number;
+  extraSuitcaseFee: number;
   extraSuitcaseCharge: number;
+  tollsAndParking: number;
+  marginPercent: number;
+  marginAmount: number;
+  subtotalExVat: number;
+  vatPercent: number;
+  vatAmount: number;
   downtimePricingMode: DowntimePricingMode;
   fixedTourPrice: number | null;
   totalAmount: number;
@@ -121,11 +158,25 @@ export interface BookingRecord {
   outboundDistanceKm: number;
   returnDistanceKm: number;
   totalDistanceKm: number;
+  durationHours: number;
   idleDays: number;
+  pricingMode: VehiclePricingMode;
   ratePerKm: number;
+  hourlyRate: number;
+  mixedKmRate: number;
   basePrice: number;
   downtimeCharge: number;
   downtimeOverride: number | null;
+  wheelchairSurchargePercent: number;
+  wheelchairSurcharge: number;
+  extraSuitcaseFee: number;
+  extraSuitcaseCharge: number;
+  tollsAndParking: number;
+  marginPercent: number;
+  marginAmount: number;
+  subtotalExVat: number;
+  vatPercent: number;
+  vatAmount: number;
   fixedTourPrice: number | null;
   tourDurationHours: number | null;
   totalAmount: number;

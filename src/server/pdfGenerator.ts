@@ -449,7 +449,7 @@ export async function generateQuotationPdfBuffer(
     doc.text(L.description, 40, y + 6, { width: 220 });
     doc.text(L.quantity, 275, y + 6, { width: 90 });
     doc.text(L.unitPrice, 375, y + 6, { width: 70, align: 'right' });
-    doc.text(L.amount, 455, y + 6, { width: contentWidth - 423, align: 'right' });
+    doc.text(L.amount, 455, y + 6, { width: contentWidth - 431, align: 'right', lineBreak: false });
     y += 22;
 
     const lineItems: { desc: string; qty: string; rate: string; amount: number }[] = [];
@@ -460,7 +460,39 @@ export async function generateQuotationPdfBuffer(
         desc: isFull ? L.valenciaFullDay : L.valenciaHalfDay,
         qty: `${snapshot.tourDurationHours ?? (isFull ? 10 : 5)} ${L.hoursUnit}`,
         rate: L.fixedUnit,
-        amount: snapshot.fixedTourPrice ?? snapshot.totalAmount,
+        amount: snapshot.fixedTourPrice ?? snapshot.basePrice ?? snapshot.totalAmount,
+      });
+    } else if (snapshot.pricingMode === 'per_hour' && snapshot.hourlyRate > 0) {
+      lineItems.push({
+        desc: snapshot.tripType === 'return' ? L.returnTransport : L.oneWayTransport,
+        qty: `${Number(snapshot.durationHours || 0).toFixed(1)} ${L.hoursUnit}`,
+        rate: `${fmtEur(snapshot.hourlyRate)}/h`,
+        amount: snapshot.basePrice,
+      });
+    } else if (snapshot.pricingMode === 'mixed' && (snapshot.hourlyRate > 0 || snapshot.mixedKmRate > 0)) {
+      const hCost = Number(snapshot.durationHours || 0) * Number(snapshot.hourlyRate || 0);
+      const kmCost = Number(snapshot.totalDistanceKm || 0) * Number(snapshot.mixedKmRate || 0);
+      lineItems.push({
+        desc:
+          lang === 'es'
+            ? 'Tarifa Mixta — Componente Hora'
+            : lang === 'fr'
+              ? 'Tarif Mixte — Part Horaire'
+              : 'Mixed Rate — Time Component',
+        qty: `${Number(snapshot.durationHours || 0).toFixed(1)} ${L.hoursUnit}`,
+        rate: `${fmtEur(snapshot.hourlyRate)}/h`,
+        amount: hCost,
+      });
+      lineItems.push({
+        desc:
+          lang === 'es'
+            ? 'Tarifa Mixta — Componente Distancia'
+            : lang === 'fr'
+              ? 'Tarif Mixte — Part Kilométrique'
+              : 'Mixed Rate — Distance Component',
+        qty: `${snapshot.totalDistanceKm.toFixed(1)} ${L.kmUnit}`,
+        rate: `€${Number(snapshot.mixedKmRate).toFixed(4)}/${L.kmUnit}`,
+        amount: kmCost,
       });
     } else if (snapshot.tripType === 'one_way') {
       lineItems.push({
@@ -476,59 +508,119 @@ export async function generateQuotationPdfBuffer(
         rate: `${fmtEur(snapshot.ratePerKm)}/${L.kmUnit}`,
         amount: snapshot.basePrice,
       });
-      if (snapshot.downtimeCharge > 0 || snapshot.idleDays > 0) {
-        const dtDetail =
-          snapshot.idleDays > 0
-            ? `${snapshot.idleDays} ${L.idleDaysSuffix}`
-            : L.fixedUnit;
-        lineItems.push({
-          desc: L.downtimeCharge,
-          qty: dtDetail,
-          rate:
-            snapshot.downtimePricingMode === 'per_idle_day' && snapshot.idleDays > 0
-              ? `${fmtEur(snapshot.downtimeCharge / snapshot.idleDays)}/day`
-              : L.fixedUnit,
-          amount: snapshot.downtimeCharge,
-        });
-      }
     }
 
-    if (snapshot.wheelchairCount > 0) {
-      const expectedWc =
-        snapshot.tripType === 'valencia_tour'
-          ? (snapshot.fixedTourPrice ?? snapshot.basePrice) * 0.30
-          : snapshot.basePrice * 0.30 * snapshot.wheelchairCount;
+    if (snapshot.tripType === 'return' && (snapshot.downtimeCharge > 0 || snapshot.idleDays > 0)) {
+      const dtDetail =
+        snapshot.idleDays > 0
+          ? `${snapshot.idleDays} ${L.idleDaysSuffix}`
+          : L.fixedUnit;
       lineItems.push({
-        desc: lang === 'es' ? 'Recargo Silla de Ruedas (+30%)' : lang === 'fr' ? 'Supplément Fauteuil Roulant (+30%)' : 'Wheelchair User Surcharge (+30%)',
-        qty: snapshot.tripType === 'valencia_tour' ? `${snapshot.wheelchairCount} user(s) (flat +30%)` : `${snapshot.wheelchairCount} user(s)`,
-        rate: '30% fare',
-        amount: snapshot.wheelchairSurcharge || expectedWc,
+        desc: L.downtimeCharge,
+        qty: dtDetail,
+        rate:
+          snapshot.downtimePricingMode === 'per_idle_day' && snapshot.idleDays > 0
+            ? `${fmtEur(snapshot.downtimeCharge / snapshot.idleDays)}/day`
+            : L.fixedUnit,
+        amount: snapshot.downtimeCharge,
       });
     }
+
+    if (snapshot.wheelchairCount > 0 && (snapshot.wheelchairSurcharge > 0 || (snapshot.wheelchairSurchargePercent ?? 30) > 0)) {
+      const wcPct = Number(snapshot.wheelchairSurchargePercent ?? 30);
+      const wcTarget =
+        snapshot.wheelchairSurchargeBase === 'total'
+          ? snapshot.basePrice + snapshot.downtimeCharge
+          : snapshot.basePrice;
+      const flatWcAmount =
+        snapshot.wheelchairSurcharge > 0
+          ? snapshot.wheelchairSurcharge
+          : Math.round(wcTarget * (wcPct / 100) * 100) / 100;
+      lineItems.push({
+        desc:
+          lang === 'es'
+            ? `Recargo Silla de Ruedas (+${wcPct}% fijo)`
+            : lang === 'fr'
+              ? `Supplément Fauteuil Roulant (+${wcPct}% forfait)`
+              : `Wheelchair Access Surcharge (+${wcPct}% flat)`,
+        qty: `${snapshot.wheelchairCount} user(s)`,
+        rate: `${wcPct}% flat`,
+        amount: flatWcAmount,
+      });
+    }
+
     if (snapshot.extraSuitcaseCount > 0) {
+      const scUnit = Number(snapshot.extraSuitcaseFee ?? 5);
       lineItems.push({
-        desc: lang === 'es' ? 'Maletas Extra (€5 / unidad)' : lang === 'fr' ? 'Bagages Supplémentaires (€5)' : 'Extra Suitcase (€5 each)',
+        desc:
+          lang === 'es'
+            ? `Maletas Extra (${fmtEur(scUnit)} / u.)`
+            : lang === 'fr'
+              ? `Bagages Supplémentaires (${fmtEur(scUnit)})`
+              : `Extra Suitcase (${fmtEur(scUnit)} each)`,
         qty: `${snapshot.extraSuitcaseCount} pc(s)`,
-        rate: '€5.00/pc',
-        amount: snapshot.extraSuitcaseCharge || (snapshot.extraSuitcaseCount * 5),
+        rate: `${fmtEur(scUnit)}/pc`,
+        amount: snapshot.extraSuitcaseCharge || snapshot.extraSuitcaseCount * scUnit,
       });
     }
 
-    const rowH = lineItems.length > 2 ? 20 : 24;
+    if (Number(snapshot.tollsAndParking || 0) > 0) {
+      lineItems.push({
+        desc:
+          lang === 'es'
+            ? 'Peajes y Aparcamiento'
+            : lang === 'fr'
+              ? 'Péages et Stationnement'
+              : 'Tolls & Parking',
+        qty: L.fixedUnit,
+        rate: L.fixedUnit,
+        amount: Number(snapshot.tollsAndParking),
+      });
+    }
+
+    if (Number(snapshot.vatPercent || 0) > 0) {
+      lineItems.push({
+        desc:
+          lang === 'es'
+            ? `Subtotal (sin IVA)`
+            : lang === 'fr'
+              ? `Sous-total (HT)`
+              : `Subtotal (Excl. VAT)`,
+        qty: '—',
+        rate: '—',
+        amount: Number(snapshot.subtotalExVat || 0),
+      });
+      lineItems.push({
+        desc:
+          lang === 'es'
+            ? `IVA (${snapshot.vatPercent}%)`
+            : lang === 'fr'
+              ? `TVA (${snapshot.vatPercent}%)`
+              : `VAT / IVA (${snapshot.vatPercent}%)`,
+        qty: `${snapshot.vatPercent}%`,
+        rate: `${snapshot.vatPercent}%`,
+        amount: Number(snapshot.vatAmount || 0),
+      });
+    }
+
+    const rowH = lineItems.length >= 6 ? 16 : lineItems.length >= 4 ? 18 : lineItems.length > 2 ? 20 : 24;
+    const cellFontSize = lineItems.length >= 6 ? 7.4 : 8.2;
+    const cellOffsetY = rowH <= 16 ? 4 : rowH <= 18 ? 4.5 : rowH <= 20 ? 5 : 7;
     lineItems.forEach((item, idx) => {
       if (idx % 2 === 1) {
         doc.rect(32, y, contentWidth, rowH).fill(lightBg);
       }
-      doc.font(fontMedium).fontSize(8.5).fillColor(black);
-      doc.text(item.desc, 40, y + (rowH > 20 ? 7 : 5), { width: 220 });
-      doc.font(fontRegular).fillColor(charcoal).text(item.qty, 275, y + (rowH > 20 ? 7 : 5), { width: 90 });
-      doc.text(item.rate, 375, y + (rowH > 20 ? 7 : 5), { width: 70, align: 'right' });
+      doc.font(fontMedium).fontSize(cellFontSize).fillColor(black);
+      doc.text(item.desc, 40, y + cellOffsetY, { width: 225, lineBreak: false });
+      doc.font(fontRegular).fillColor(charcoal).text(item.qty, 275, y + cellOffsetY, { width: 90, lineBreak: false });
+      doc.text(item.rate, 375, y + cellOffsetY, { width: 70, align: 'right', lineBreak: false });
       doc
         .font(fontBold)
         .fillColor(black)
-        .text(fmtEur(item.amount), 455, y + (rowH > 20 ? 7 : 5), {
-          width: contentWidth - 423,
+        .text(fmtEur(item.amount), 455, y + cellOffsetY, {
+          width: contentWidth - 431,
           align: 'right',
+          lineBreak: false,
         });
       doc
         .moveTo(32, y + rowH)

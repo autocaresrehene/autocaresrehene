@@ -10,8 +10,19 @@ import {
   X,
 } from 'lucide-react';
 import type { TranslationBundle } from '../../i18n/translations';
-import type { Vehicle } from '../../types/booking';
-import { formatEur } from '../../utils/pricing';
+import type {
+  DowntimePricingMode,
+  ObservatorioScenario,
+  ObservatorioTier,
+  Vehicle,
+  VehiclePricingMode,
+  WheelchairSurchargeBase,
+} from '../../types/booking';
+import {
+  findObservatorioPreset,
+  formatEur,
+  suggestObservatorioTier,
+} from '../../utils/pricing';
 
 interface FleetPanelProps {
   t: TranslationBundle;
@@ -29,6 +40,21 @@ interface VehicleFormState {
   transmission: string;
   doors: string;
   downtimeFee: number;
+  pricingMode: VehiclePricingMode;
+  oneWayRatePerKm: string;
+  returnRatePerKm: string;
+  hourlyRate: string;
+  mixedHourlyRate: string;
+  mixedKmRate: string;
+  downtimePricingMode: '' | DowntimePricingMode;
+  wheelchairSurchargePercent: number;
+  wheelchairSurchargeBase: WheelchairSurchargeBase;
+  extraSuitcaseFee: number;
+  marginPercent: number;
+  vatPercent: number;
+  tollsAndParking: number;
+  observatorioTier: ObservatorioTier;
+  observatorioScenario: ObservatorioScenario;
   description: string;
   featuresText: string;
   enabled: boolean;
@@ -45,6 +71,21 @@ const EMPTY_FORM: VehicleFormState = {
   transmission: 'Automatic',
   doors: '2',
   downtimeFee: 400,
+  pricingMode: 'per_km',
+  oneWayRatePerKm: '',
+  returnRatePerKm: '',
+  hourlyRate: '',
+  mixedHourlyRate: '',
+  mixedKmRate: '',
+  downtimePricingMode: '',
+  wheelchairSurchargePercent: 30,
+  wheelchairSurchargeBase: 'base_only',
+  extraSuitcaseFee: 5,
+  marginPercent: 0,
+  vatPercent: 0,
+  tollsAndParking: 0,
+  observatorioTier: '39_55',
+  observatorioScenario: 'media',
   description: '',
   featuresText: '',
   enabled: true,
@@ -81,6 +122,21 @@ export const FleetPanel: React.FC<FleetPanelProps> = ({
       transmission: v.transmission || '',
       doors: v.doors !== null ? String(v.doors) : '',
       downtimeFee: v.downtimeFee,
+      pricingMode: v.pricingMode || 'per_km',
+      oneWayRatePerKm: v.oneWayRatePerKm !== null && v.oneWayRatePerKm !== undefined ? String(v.oneWayRatePerKm) : '',
+      returnRatePerKm: v.returnRatePerKm !== null && v.returnRatePerKm !== undefined ? String(v.returnRatePerKm) : '',
+      hourlyRate: v.hourlyRate !== null && v.hourlyRate !== undefined ? String(v.hourlyRate) : '',
+      mixedHourlyRate: v.mixedHourlyRate !== null && v.mixedHourlyRate !== undefined ? String(v.mixedHourlyRate) : '',
+      mixedKmRate: v.mixedKmRate !== null && v.mixedKmRate !== undefined ? String(v.mixedKmRate) : '',
+      downtimePricingMode: v.downtimePricingMode || '',
+      wheelchairSurchargePercent: v.wheelchairSurchargePercent ?? 30,
+      wheelchairSurchargeBase: v.wheelchairSurchargeBase || 'base_only',
+      extraSuitcaseFee: v.extraSuitcaseFee ?? 5,
+      marginPercent: v.marginPercent ?? 0,
+      vatPercent: v.vatPercent ?? 0,
+      tollsAndParking: v.tollsAndParking ?? 0,
+      observatorioTier: v.observatorioTier || suggestObservatorioTier(v.seats),
+      observatorioScenario: v.observatorioScenario || 'media',
       description: v.description || '',
       featuresText: (v.features || []).join(', '),
       enabled: v.enabled,
@@ -135,6 +191,21 @@ export const FleetPanel: React.FC<FleetPanelProps> = ({
     }
   };
 
+  const applyObservatorioPreset = () => {
+    const preset = findObservatorioPreset(form.observatorioTier, form.observatorioScenario);
+    if (!preset) return;
+    setForm((f) => ({
+      ...f,
+      oneWayRatePerKm: String(preset.kmRate),
+      returnRatePerKm: String(preset.kmRate),
+      hourlyRate: String(preset.hourlyRate),
+      mixedHourlyRate: String(preset.mixedHourlyRate),
+      mixedKmRate: String(preset.mixedKmRate),
+      marginPercent: f.marginPercent > 0 ? f.marginPercent : 15,
+      vatPercent: f.vatPercent > 0 ? f.vatPercent : 10,
+    }));
+  };
+
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     setSaving(true);
@@ -155,6 +226,21 @@ export const FleetPanel: React.FC<FleetPanelProps> = ({
         transmission: form.transmission.trim() || null,
         doors: form.doors.trim() ? Number(form.doors) : null,
         downtimeFee: Number(form.downtimeFee),
+        pricingMode: form.pricingMode,
+        oneWayRatePerKm: form.oneWayRatePerKm.trim() === '' ? null : Number(form.oneWayRatePerKm),
+        returnRatePerKm: form.returnRatePerKm.trim() === '' ? null : Number(form.returnRatePerKm),
+        hourlyRate: form.hourlyRate.trim() === '' ? null : Number(form.hourlyRate),
+        mixedHourlyRate: form.mixedHourlyRate.trim() === '' ? null : Number(form.mixedHourlyRate),
+        mixedKmRate: form.mixedKmRate.trim() === '' ? null : Number(form.mixedKmRate),
+        downtimePricingMode: form.downtimePricingMode === '' ? null : form.downtimePricingMode,
+        wheelchairSurchargePercent: Number(form.wheelchairSurchargePercent),
+        wheelchairSurchargeBase: form.wheelchairSurchargeBase,
+        extraSuitcaseFee: Number(form.extraSuitcaseFee),
+        marginPercent: Number(form.marginPercent),
+        vatPercent: Number(form.vatPercent),
+        tollsAndParking: Number(form.tollsAndParking),
+        observatorioTier: form.observatorioTier,
+        observatorioScenario: form.observatorioScenario,
         description: form.description.trim() || null,
         features,
         enabled: form.enabled,
@@ -253,6 +339,38 @@ export const FleetPanel: React.FC<FleetPanelProps> = ({
                 <span className="font-mono">{formatEur(v.downtimeFee)} idle</span>
               </div>
               <h3 className="text-base font-bold text-[#0D0D0F] mt-1">{v.name}</h3>
+              <div className="mt-2 flex flex-wrap gap-1.5 text-[11px] font-mono">
+                <span className="px-2 py-0.5 rounded-md bg-orange-50 text-[#C94800] border border-orange-200 font-semibold">
+                  {v.pricingMode === 'mixed'
+                    ? 'MIXED h+km'
+                    : v.pricingMode === 'per_hour'
+                      ? 'PER HOUR'
+                      : 'PER KM'}
+                </span>
+                {v.pricingMode === 'mixed' && (v.mixedHourlyRate !== null || v.mixedKmRate !== null) && (
+                  <span className="px-2 py-0.5 rounded-md bg-slate-100 text-slate-700">
+                    €{Number(v.mixedHourlyRate ?? 0).toFixed(2)}/h + €{Number(v.mixedKmRate ?? 0).toFixed(4)}/km
+                  </span>
+                )}
+                {v.pricingMode === 'per_hour' && v.hourlyRate !== null && (
+                  <span className="px-2 py-0.5 rounded-md bg-slate-100 text-slate-700">
+                    €{Number(v.hourlyRate).toFixed(2)}/h
+                  </span>
+                )}
+                {v.pricingMode === 'per_km' && (v.oneWayRatePerKm !== null || v.returnRatePerKm !== null) && (
+                  <span className="px-2 py-0.5 rounded-md bg-slate-100 text-slate-700">
+                    OW €{v.oneWayRatePerKm !== null ? Number(v.oneWayRatePerKm).toFixed(2) : '—'} · RT €{v.returnRatePerKm !== null ? Number(v.returnRatePerKm).toFixed(2) : '—'}
+                  </span>
+                )}
+                <span className="px-2 py-0.5 rounded-md bg-indigo-50 text-indigo-700 border border-indigo-200">
+                  WC +{Number(v.wheelchairSurchargePercent ?? 30)}% flat
+                </span>
+                {Number(v.vatPercent || 0) > 0 && (
+                  <span className="px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-700">
+                    IVA {Number(v.vatPercent)}%
+                  </span>
+                )}
+              </div>
               {v.features.length > 0 && (
                 <p className="text-xs text-neutral-500 mt-1.5 line-clamp-2">
                   {v.features.join(' · ')}
@@ -423,6 +541,271 @@ export const FleetPanel: React.FC<FleetPanelProps> = ({
                   onChange={(e) => setForm((f) => ({ ...f, description: e.target.value }))}
                   className="w-full px-3 py-2 text-sm border border-neutral-200 rounded-xl"
                 />
+              </div>
+            </div>
+
+            {/* Per-Bus Custom Pricing & MITMS Observatorio nº 47 Preset */}
+            <div className="space-y-4 pt-3 border-t border-neutral-100">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h4 className="text-sm font-bold text-[#0D0D0F]">
+                    Pricing &amp; Cost Rules (Per Bus)
+                  </h4>
+                  <p className="text-[11px] text-neutral-500">
+                    Leave rate fields blank to inherit global Pricing Settings. Wheelchair surcharge is always a flat % once per booking.
+                  </p>
+                </div>
+              </div>
+
+              {/* Observatorio nº 47 Preset Loader */}
+              <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 flex flex-wrap items-end gap-2.5">
+                <div className="flex-1 min-w-[140px]">
+                  <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                    MITMS Observatorio Tier
+                  </label>
+                  <select
+                    value={form.observatorioTier}
+                    onChange={(e) =>
+                      setForm((f) => ({ ...f, observatorioTier: e.target.value as ObservatorioTier }))
+                    }
+                    className="w-full px-2.5 py-1.5 text-xs bg-white border border-slate-200 rounded-lg"
+                  >
+                    <option value="over_55">Autocar &gt; 55 plazas</option>
+                    <option value="39_55">Autocar 39–55 plazas</option>
+                    <option value="26_38">Autocar 26–38 plazas</option>
+                    <option value="10_25">Microbús 10–25 plazas</option>
+                    <option value="custom">Custom</option>
+                  </select>
+                </div>
+                <div className="flex-1 min-w-[140px]">
+                  <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                    Cost Scenario (Oct 2026)
+                  </label>
+                  <select
+                    value={form.observatorioScenario}
+                    onChange={(e) =>
+                      setForm((f) => ({ ...f, observatorioScenario: e.target.value as ObservatorioScenario }))
+                    }
+                    className="w-full px-2.5 py-1.5 text-xs bg-white border border-slate-200 rounded-lg"
+                  >
+                    <option value="bajo">Coste personal más bajo</option>
+                    <option value="media">Media nacional</option>
+                    <option value="alto">Coste personal más alto</option>
+                    <option value="custom">Custom</option>
+                  </select>
+                </div>
+                <button
+                  type="button"
+                  onClick={applyObservatorioPreset}
+                  className="px-3 py-1.5 text-xs font-semibold text-white bg-slate-800 hover:bg-slate-900 rounded-lg cursor-pointer"
+                >
+                  Apply Preset
+                </button>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-neutral-600 mb-1">
+                    Pricing Mode
+                  </label>
+                  <select
+                    value={form.pricingMode}
+                    onChange={(e) =>
+                      setForm((f) => ({ ...f, pricingMode: e.target.value as VehiclePricingMode }))
+                    }
+                    className="w-full px-3 py-2 text-sm border border-neutral-200 rounded-xl"
+                  >
+                    <option value="per_km">Per KM (classic)</option>
+                    <option value="mixed">Mixed (Hour + KM)</option>
+                    <option value="per_hour">Per Hour</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-neutral-600 mb-1">
+                    One-Way €/km
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    step="0.0001"
+                    value={form.oneWayRatePerKm}
+                    onChange={(e) => setForm((f) => ({ ...f, oneWayRatePerKm: e.target.value }))}
+                    placeholder="Global default"
+                    className="w-full px-3 py-2 text-sm font-mono border border-neutral-200 rounded-xl"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-neutral-600 mb-1">
+                    Return €/km
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    step="0.0001"
+                    value={form.returnRatePerKm}
+                    onChange={(e) => setForm((f) => ({ ...f, returnRatePerKm: e.target.value }))}
+                    placeholder="Global default"
+                    className="w-full px-3 py-2 text-sm font-mono border border-neutral-200 rounded-xl"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-neutral-600 mb-1">
+                    Hourly Rate (€/h)
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    step="0.01"
+                    value={form.hourlyRate}
+                    onChange={(e) => setForm((f) => ({ ...f, hourlyRate: e.target.value }))}
+                    placeholder="e.g. 68.56"
+                    className="w-full px-3 py-2 text-sm font-mono border border-neutral-200 rounded-xl"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-neutral-600 mb-1">
+                    Mixed: Hourly Part (€/h)
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    step="0.01"
+                    value={form.mixedHourlyRate}
+                    onChange={(e) => setForm((f) => ({ ...f, mixedHourlyRate: e.target.value }))}
+                    placeholder="e.g. 42.09"
+                    className="w-full px-3 py-2 text-sm font-mono border border-neutral-200 rounded-xl"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-neutral-600 mb-1">
+                    Mixed: KM Part (€/km)
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    step="0.0001"
+                    value={form.mixedKmRate}
+                    onChange={(e) => setForm((f) => ({ ...f, mixedKmRate: e.target.value }))}
+                    placeholder="e.g. 0.7330"
+                    className="w-full px-3 py-2 text-sm font-mono border border-neutral-200 rounded-xl"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-neutral-600 mb-1">
+                    Downtime Mode
+                  </label>
+                  <select
+                    value={form.downtimePricingMode}
+                    onChange={(e) =>
+                      setForm((f) => ({
+                        ...f,
+                        downtimePricingMode: e.target.value as '' | DowntimePricingMode,
+                      }))
+                    }
+                    className="w-full px-3 py-2 text-sm border border-neutral-200 rounded-xl"
+                  >
+                    <option value="">Inherit global</option>
+                    <option value="fixed">Fixed per booking</option>
+                    <option value="per_idle_day">Per idle day</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-neutral-600 mb-1">
+                    Wheelchair % (flat once)
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    max={200}
+                    step="0.5"
+                    value={form.wheelchairSurchargePercent}
+                    onChange={(e) =>
+                      setForm((f) => ({ ...f, wheelchairSurchargePercent: Number(e.target.value) }))
+                    }
+                    className="w-full px-3 py-2 text-sm font-mono border border-neutral-200 rounded-xl"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-neutral-600 mb-1">
+                    Wheelchair % Applies To
+                  </label>
+                  <select
+                    value={form.wheelchairSurchargeBase}
+                    onChange={(e) =>
+                      setForm((f) => ({
+                        ...f,
+                        wheelchairSurchargeBase: e.target.value as WheelchairSurchargeBase,
+                      }))
+                    }
+                    className="w-full px-3 py-2 text-sm border border-neutral-200 rounded-xl"
+                  >
+                    <option value="base_only">Base fare only</option>
+                    <option value="total">Base + Downtime</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-neutral-600 mb-1">
+                    Extra Suitcase Fee (€)
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    step="0.5"
+                    value={form.extraSuitcaseFee}
+                    onChange={(e) =>
+                      setForm((f) => ({ ...f, extraSuitcaseFee: Number(e.target.value) }))
+                    }
+                    className="w-full px-3 py-2 text-sm font-mono border border-neutral-200 rounded-xl"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-neutral-600 mb-1">
+                    Default Tolls/Parking (€)
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    step="1"
+                    value={form.tollsAndParking}
+                    onChange={(e) =>
+                      setForm((f) => ({ ...f, tollsAndParking: Number(e.target.value) }))
+                    }
+                    className="w-full px-3 py-2 text-sm font-mono border border-neutral-200 rounded-xl"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-neutral-600 mb-1">
+                    Margin % / IVA %
+                  </label>
+                  <div className="flex gap-2">
+                    <input
+                      type="number"
+                      min={0}
+                      max={200}
+                      step="0.5"
+                      aria-label="Commercial margin percent"
+                      placeholder="Margin %"
+                      value={form.marginPercent}
+                      onChange={(e) =>
+                        setForm((f) => ({ ...f, marginPercent: Number(e.target.value) }))
+                      }
+                      className="w-1/2 px-2.5 py-2 text-sm font-mono border border-neutral-200 rounded-xl"
+                    />
+                    <input
+                      type="number"
+                      min={0}
+                      max={50}
+                      step="0.5"
+                      aria-label="VAT percent"
+                      placeholder="IVA %"
+                      value={form.vatPercent}
+                      onChange={(e) =>
+                        setForm((f) => ({ ...f, vatPercent: Number(e.target.value) }))
+                      }
+                      className="w-1/2 px-2.5 py-2 text-sm font-mono border border-neutral-200 rounded-xl"
+                    />
+                  </div>
+                </div>
               </div>
             </div>
 

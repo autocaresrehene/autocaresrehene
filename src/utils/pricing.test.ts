@@ -4,6 +4,7 @@ import {
   calculateIdleDays,
   calculateQuotationPrice,
   filterAvailableVehicles,
+  findObservatorioPreset,
   hasDateRangeOverlap,
 } from './pricing';
 import type { PricingSettings, Vehicle } from '../types/booking';
@@ -135,8 +136,26 @@ test('TEST 5 — VALENCIA FULL-DAY: 10 hours fixed price €1,000', () => {
 });
 
 test('Fleet filtering hides vehicles below passenger count, disabled vehicles, and conflicting dates', () => {
+  const vehicleDefaults = {
+    pricingMode: 'per_km' as const,
+    oneWayRatePerKm: null,
+    returnRatePerKm: null,
+    hourlyRate: null,
+    mixedHourlyRate: null,
+    mixedKmRate: null,
+    downtimePricingMode: null,
+    wheelchairSurchargePercent: 30,
+    wheelchairSurchargeBase: 'base_only' as const,
+    extraSuitcaseFee: 5,
+    marginPercent: 0,
+    vatPercent: 0,
+    tollsAndParking: 0,
+    observatorioTier: null,
+    observatorioScenario: null,
+  };
   const fleet: Vehicle[] = [
     {
+      ...vehicleDefaults,
       id: 1,
       name: 'VIP Executive 40',
       category: 'VIP Bus',
@@ -153,6 +172,7 @@ test('Fleet filtering hides vehicles below passenger count, disabled vehicles, a
       sortOrder: 1,
     },
     {
+      ...vehicleDefaults,
       id: 2,
       name: 'MAN 53 Places',
       category: 'MAN BUS',
@@ -169,6 +189,7 @@ test('Fleet filtering hides vehicles below passenger count, disabled vehicles, a
       sortOrder: 2,
     },
     {
+      ...vehicleDefaults,
       id: 3,
       name: 'Bus 63 Pax',
       category: 'MAN BUS',
@@ -205,4 +226,138 @@ test('Fleet filtering hides vehicles below passenger count, disabled vehicles, a
     available.map((v) => v.id),
     [3]
   );
+});
+
+test('WHEELCHAIR FLAT 30%: 1, 5, and 20 wheelchair users charge the exact same flat percentage', () => {
+  for (const wcCount of [1, 5, 20]) {
+    const oneWay = calculateQuotationPrice({
+      tripType: 'one_way',
+      outboundDistanceKm: 100,
+      outboundDate: '2026-12-21',
+      wheelchairCount: wcCount,
+      pricing: DEFAULT_PRICING,
+    });
+    assert.equal(oneWay.basePrice, 300);
+    assert.equal(oneWay.wheelchairSurcharge, 90);
+    assert.equal(oneWay.totalAmount, 390);
+
+    const retBaseOnly = calculateQuotationPrice({
+      tripType: 'return',
+      outboundDistanceKm: 200,
+      returnDistanceKm: 200,
+      outboundDate: '2026-12-21',
+      returnDate: '2026-12-23',
+      wheelchairCount: wcCount,
+      pricing: DEFAULT_PRICING,
+      vehicle: { wheelchairSurchargePercent: 30, wheelchairSurchargeBase: 'base_only', downtimeFee: 400 },
+    });
+    assert.equal(retBaseOnly.basePrice, 600);
+    assert.equal(retBaseOnly.downtimeCharge, 400);
+    assert.equal(retBaseOnly.wheelchairSurcharge, 180); // 30% of €600 base only
+
+    const retTotal = calculateQuotationPrice({
+      tripType: 'return',
+      outboundDistanceKm: 200,
+      returnDistanceKm: 200,
+      outboundDate: '2026-12-21',
+      returnDate: '2026-12-23',
+      wheelchairCount: wcCount,
+      pricing: DEFAULT_PRICING,
+      vehicle: { wheelchairSurchargePercent: 30, wheelchairSurchargeBase: 'total', downtimeFee: 400 },
+    });
+    assert.equal(retTotal.wheelchairSurcharge, 300); // 30% of €1,000 (base + downtime)
+  }
+});
+
+test('PER-BUS RATES: different buses apply custom one-way, return, suitcase fee, and downtime mode', () => {
+  const busA = calculateQuotationPrice({
+    tripType: 'return',
+    outboundDistanceKm: 100,
+    returnDistanceKm: 100,
+    outboundDate: '2026-12-21',
+    returnDate: '2026-12-24', // 2 idle days
+    extraSuitcaseCount: 4,
+    pricing: DEFAULT_PRICING,
+    vehicle: {
+      pricingMode: 'per_km',
+      returnRatePerKm: 1.7006,
+      downtimeFee: 300,
+      downtimePricingMode: 'per_idle_day',
+      extraSuitcaseFee: 8,
+    },
+  });
+  assert.equal(busA.ratePerKm, 1.7006);
+  assert.equal(busA.basePrice, 340.12);
+  assert.equal(busA.downtimeCharge, 600);
+  assert.equal(busA.extraSuitcaseCharge, 32);
+  assert.equal(busA.totalAmount, 972.12);
+});
+
+test('EXCEL OBSERVATORIO CALCULADORA MATCH: 39-55 Media nacional, 8h, 250 km, 15% margin, 10% IVA', () => {
+  const preset = findObservatorioPreset('39_55', 'media');
+  assert.ok(preset);
+
+  const mixed = calculateQuotationPrice({
+    tripType: 'one_way',
+    outboundDistanceKm: 250,
+    durationHours: 8,
+    outboundDate: '2026-12-21',
+    pricing: DEFAULT_PRICING,
+    vehicle: {
+      pricingMode: 'mixed',
+      mixedHourlyRate: preset.mixedHourlyRate,
+      mixedKmRate: preset.mixedKmRate,
+      marginPercent: 15,
+      vatPercent: 10,
+      tollsAndParking: 25,
+    },
+  });
+
+  // 8 * 42.09 = 336.72; 250 * 0.7330 = 183.25; total cost = 519.97 (+ 25 tolls = 544.97)
+  assert.equal(mixed.pricingMode, 'mixed');
+  assert.equal(mixed.basePrice, 519.97);
+  assert.equal(mixed.tollsAndParking, 25);
+  assert.equal(mixed.marginAmount, 81.75);
+  assert.equal(mixed.subtotalExVat, 626.72);
+  assert.equal(mixed.vatAmount, 62.67);
+  assert.equal(mixed.totalAmount, 689.39);
+
+  // Without tolls, matches Excel's €520.00 cost -> €598.00 ex-VAT (rounding diff €0.03 from PDF rounded rates)
+  const noTolls = calculateQuotationPrice({
+    tripType: 'one_way',
+    outboundDistanceKm: 250,
+    durationHours: 8,
+    outboundDate: '2026-12-21',
+    pricing: DEFAULT_PRICING,
+    vehicle: {
+      pricingMode: 'mixed',
+      mixedHourlyRate: preset.mixedHourlyRate,
+      mixedKmRate: preset.mixedKmRate,
+      marginPercent: 15,
+      vatPercent: 0,
+    },
+  });
+  assert.equal(noTolls.subtotalExVat, 597.97);
+});
+
+test('PER-HOUR MODE: calculates durationHours * hourlyRate', () => {
+  const res = calculateQuotationPrice({
+    tripType: 'one_way',
+    outboundDistanceKm: 120,
+    durationHours: 6,
+    outboundDate: '2026-12-21',
+    pricing: DEFAULT_PRICING,
+    vehicle: {
+      pricingMode: 'per_hour',
+      hourlyRate: 79.11,
+      marginPercent: 10,
+      vatPercent: 10,
+    },
+  });
+  assert.equal(res.pricingMode, 'per_hour');
+  assert.equal(res.basePrice, 474.66);
+  assert.equal(res.marginAmount, 47.47);
+  assert.equal(res.subtotalExVat, 522.13);
+  assert.equal(res.vatAmount, 52.21);
+  assert.equal(res.totalAmount, 574.34);
 });

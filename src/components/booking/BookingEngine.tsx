@@ -277,6 +277,7 @@ export const BookingEngine: React.FC<BookingEngineProps> = ({
           vehicleId: selectedVehicle.id,
           outboundDistanceKm: tripType === 'valencia_tour' ? 0 : computedRoute?.outboundKm ?? 0,
           returnDistanceKm: tripType === 'return' ? computedRoute?.returnKm ?? 0 : 0,
+          durationMinutes: tripType === 'valencia_tour' ? 0 : computedRoute?.durationMinutes ?? 0,
           language,
           customer: {
             fullName: fullName.trim(),
@@ -1160,7 +1161,11 @@ export const BookingEngine: React.FC<BookingEngineProps> = ({
                     htmlFor="wheelchair-count"
                     className="block text-sm font-semibold text-white mb-2"
                   >
-                    {language === 'es' ? 'Silla de ruedas plegable (+30% recargo)' : language === 'fr' ? 'Fauteuil roulant (+30% supp.)' : 'Wheelchair User (+30% surcharge)'}
+                    {language === 'es'
+                      ? `Silla de ruedas (+${selectedVehicle?.wheelchairSurchargePercent ?? 30}% fijo)`
+                      : language === 'fr'
+                        ? `Fauteuil roulant (+${selectedVehicle?.wheelchairSurchargePercent ?? 30}% forfait)`
+                        : `Wheelchair User (+${selectedVehicle?.wheelchairSurchargePercent ?? 30}% flat once)`}
                   </label>
                   <div className="flex items-center gap-3">
                     <button
@@ -1202,7 +1207,11 @@ export const BookingEngine: React.FC<BookingEngineProps> = ({
                     htmlFor="extra-suitcase-count"
                     className="block text-sm font-semibold text-white mb-2"
                   >
-                    {language === 'es' ? 'Extra Maleta (€5 / u.)' : language === 'fr' ? 'Valise supplémentaire (€5)' : 'Extra Suitcase (€5 each)'}
+                    {language === 'es'
+                      ? `Extra Maleta (€${selectedVehicle?.extraSuitcaseFee ?? 5} / u.)`
+                      : language === 'fr'
+                        ? `Valise supplémentaire (€${selectedVehicle?.extraSuitcaseFee ?? 5})`
+                        : `Extra Suitcase (€${selectedVehicle?.extraSuitcaseFee ?? 5} each)`}
                   </label>
                   <div className="flex items-center gap-3">
                     <button

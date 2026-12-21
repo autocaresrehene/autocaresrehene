@@ -340,8 +340,11 @@ export const QuotationResultsView: React.FC<QuotationResultsViewProps> = ({
                   <div>
                     <p className="font-medium text-white">{t.quotation.baseTransport}</p>
                     <p className="text-xs text-neutral-400 font-mono">
-                      {quotation.totalDistanceKm.toFixed(1)} km × {formatEur(quotation.ratePerKm)}
-                      /km
+                      {quotation.pricingMode === 'per_hour' && quotation.hourlyRate > 0
+                        ? `${Number(quotation.durationHours || 0).toFixed(1)} h × ${formatEur(quotation.hourlyRate)}/h`
+                        : quotation.pricingMode === 'mixed' && (quotation.hourlyRate > 0 || quotation.mixedKmRate > 0)
+                          ? `${Number(quotation.durationHours || 0).toFixed(1)} h × ${formatEur(quotation.hourlyRate)}/h + ${quotation.totalDistanceKm.toFixed(1)} km × €${Number(quotation.mixedKmRate).toFixed(4)}/km`
+                          : `${quotation.totalDistanceKm.toFixed(1)} km × ${formatEur(quotation.ratePerKm)}/km`}
                     </p>
                   </div>
                   <span className="font-mono font-semibold text-white">
@@ -365,6 +368,58 @@ export const QuotationResultsView: React.FC<QuotationResultsViewProps> = ({
                       </span>
                     </div>
                   )}
+              </>
+            )}
+
+            {quotation.wheelchairCount > 0 && quotation.wheelchairSurcharge > 0 && (
+              <div className="flex items-start justify-between gap-4">
+                <div>
+                  <p className="font-medium text-white">
+                    Wheelchair Access (+{quotation.wheelchairSurchargePercent ?? 30}% flat)
+                  </p>
+                  <p className="text-xs text-neutral-400">
+                    {quotation.wheelchairCount} user(s) · applied once per booking
+                  </p>
+                </div>
+                <span className="font-mono font-semibold text-white">
+                  {formatEur(quotation.wheelchairSurcharge)}
+                </span>
+              </div>
+            )}
+
+            {quotation.extraSuitcaseCount > 0 && quotation.extraSuitcaseCharge > 0 && (
+              <div className="flex items-start justify-between gap-4">
+                <div>
+                  <p className="font-medium text-white">Extra Suitcases</p>
+                  <p className="text-xs text-neutral-400 font-mono">
+                    {quotation.extraSuitcaseCount} × {formatEur(quotation.extraSuitcaseFee ?? 5)}
+                  </p>
+                </div>
+                <span className="font-mono font-semibold text-white">
+                  {formatEur(quotation.extraSuitcaseCharge)}
+                </span>
+              </div>
+            )}
+
+            {Number(quotation.tollsAndParking || 0) > 0 && (
+              <div className="flex items-start justify-between gap-4">
+                <p className="font-medium text-white">Tolls &amp; Parking</p>
+                <span className="font-mono font-semibold text-white">
+                  {formatEur(quotation.tollsAndParking)}
+                </span>
+              </div>
+            )}
+
+            {Number(quotation.vatPercent || 0) > 0 && (
+              <>
+                <div className="flex items-start justify-between gap-4 pt-2 border-t border-white/[0.06] text-xs text-neutral-300">
+                  <span>Subtotal (excl. VAT)</span>
+                  <span className="font-mono">{formatEur(quotation.subtotalExVat)}</span>
+                </div>
+                <div className="flex items-start justify-between gap-4 text-xs text-neutral-300">
+                  <span>VAT / IVA ({quotation.vatPercent}%)</span>
+                  <span className="font-mono">{formatEur(quotation.vatAmount)}</span>
+                </div>
               </>
             )}
 

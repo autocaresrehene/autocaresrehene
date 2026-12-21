@@ -1,16 +1,90 @@
 import type {
   AvailabilityBlock,
   DowntimePricingMode,
+  ObservatorioScenario,
+  ObservatorioTier,
   PricingSettings,
   TourPackage,
   TripType,
   Vehicle,
+  VehiclePricingMode,
+  WheelchairSurchargeBase,
 } from '../types/booking';
+
+export interface ObservatorioPreset {
+  tier: Exclude<ObservatorioTier, 'custom'>;
+  scenario: Exclude<ObservatorioScenario, 'custom'>;
+  label: string;
+  scenarioLabel: string;
+  hourlyRate: number;
+  kmRate: number;
+  mixedHourlyRate: number;
+  mixedKmRate: number;
+  annualCost: number;
+}
+
+/**
+ * Official cost rates from MITMS Observatorio de Costes del Transporte de Viajeros
+ * en Autocar nº 47 (1 Oct 2026). All values are break-even COST ex-VAT, ex-tolls.
+ */
+export const OBSERVATORIO_PRESETS: ObservatorioPreset[] = [
+  // > 55 seats
+  { tier: 'over_55', scenario: 'media', label: 'Autocar > 55 plazas', scenarioLabel: 'Media nacional', hourlyRate: 79.11, kmRate: 1.8986, mixedHourlyRate: 44.93, mixedKmRate: 0.8203, annualCost: 142398.32 },
+  { tier: 'over_55', scenario: 'alto', label: 'Autocar > 55 plazas', scenarioLabel: 'Coste personal más alto', hourlyRate: 84.83, kmRate: 2.036, mixedHourlyRate: 49.87, mixedKmRate: 0.8391, annualCost: 152700.62 },
+  { tier: 'over_55', scenario: 'bajo', label: 'Autocar > 55 plazas', scenarioLabel: 'Coste personal más bajo', hourlyRate: 71.96, kmRate: 1.7269, mixedHourlyRate: 38.76, mixedKmRate: 0.7968, annualCost: 129520.44 },
+  // 39–55 seats
+  { tier: '39_55', scenario: 'media', label: 'Autocar 39–55 plazas', scenarioLabel: 'Media nacional', hourlyRate: 68.56, kmRate: 1.8987, mixedHourlyRate: 42.09, mixedKmRate: 0.733, annualCost: 123413.72 },
+  { tier: '39_55', scenario: 'alto', label: 'Autocar 39–55 plazas', scenarioLabel: 'Coste personal más alto', hourlyRate: 74.29, kmRate: 2.0572, mixedHourlyRate: 47.03, mixedKmRate: 0.7547, annualCost: 133716.02 },
+  { tier: '39_55', scenario: 'bajo', label: 'Autocar 39–55 plazas', scenarioLabel: 'Coste personal más bajo', hourlyRate: 61.41, kmRate: 1.7006, mixedHourlyRate: 35.92, mixedKmRate: 0.7058, annualCost: 110535.84 },
+  // 26–38 seats
+  { tier: '26_38', scenario: 'media', label: 'Autocar 26–38 plazas', scenarioLabel: 'Media nacional', hourlyRate: 51.72, kmRate: 1.8619, mixedHourlyRate: 36.41, mixedKmRate: 0.5512, annualCost: 93093.22 },
+  { tier: '26_38', scenario: 'alto', label: 'Autocar 26–38 plazas', scenarioLabel: 'Coste personal más alto', hourlyRate: 56.91, kmRate: 2.0489, mixedHourlyRate: 41.29, mixedKmRate: 0.5625, annualCost: 102442.89 },
+  { tier: '26_38', scenario: 'bajo', label: 'Autocar 26–38 plazas', scenarioLabel: 'Coste personal más bajo', hourlyRate: 45.23, kmRate: 1.6281, mixedHourlyRate: 30.31, mixedKmRate: 0.5371, annualCost: 81406.13 },
+  // 10–25 seats
+  { tier: '10_25', scenario: 'media', label: 'Microbús 10–25 plazas', scenarioLabel: 'Media nacional', hourlyRate: 39.85, kmRate: 1.7932, mixedHourlyRate: 31.22, mixedKmRate: 0.3881, annualCost: 71727.42 },
+  { tier: '10_25', scenario: 'alto', label: 'Microbús 10–25 plazas', scenarioLabel: 'Coste personal más alto', hourlyRate: 44.87, kmRate: 2.019, mixedHourlyRate: 36.09, mixedKmRate: 0.3952, annualCost: 80759.55 },
+  { tier: '10_25', scenario: 'bajo', label: 'Microbús 10–25 plazas', scenarioLabel: 'Coste personal más bajo', hourlyRate: 33.58, kmRate: 1.5109, mixedHourlyRate: 25.15, mixedKmRate: 0.3793, annualCost: 60437.26 },
+];
+
+export function findObservatorioPreset(
+  tier: ObservatorioTier,
+  scenario: ObservatorioScenario
+): ObservatorioPreset | undefined {
+  return OBSERVATORIO_PRESETS.find((p) => p.tier === tier && p.scenario === scenario);
+}
+
+export function suggestObservatorioTier(seats: number): Exclude<ObservatorioTier, 'custom'> {
+  if (seats > 55) return 'over_55';
+  if (seats >= 39) return '39_55';
+  if (seats >= 26) return '26_38';
+  return '10_25';
+}
+
+export type VehiclePricingOverride = Partial<
+  Pick<
+    Vehicle,
+    | 'pricingMode'
+    | 'oneWayRatePerKm'
+    | 'returnRatePerKm'
+    | 'hourlyRate'
+    | 'mixedHourlyRate'
+    | 'mixedKmRate'
+    | 'downtimeFee'
+    | 'downtimePricingMode'
+    | 'wheelchairSurchargePercent'
+    | 'wheelchairSurchargeBase'
+    | 'extraSuitcaseFee'
+    | 'marginPercent'
+    | 'vatPercent'
+    | 'tollsAndParking'
+  >
+>;
 
 export interface PriceCalculationInput {
   tripType: TripType;
   outboundDistanceKm: number;
   returnDistanceKm?: number;
+  durationHours?: number;
   outboundDate: string;
   returnDate?: string | null;
   tourPackage?: TourPackage | null;
@@ -27,20 +101,36 @@ export interface PriceCalculationInput {
     | 'valenciaFullDayDurationHours'
     | 'valenciaFullDayPrice'
   >;
+  vehicle?: VehiclePricingOverride | null;
   vehicleDowntimeFee?: number | null;
   downtimeOverride?: number | null;
+  tollsAndParkingOverride?: number | null;
 }
 
 export interface PriceCalculationResult {
   outboundDistanceKm: number;
   returnDistanceKm: number;
   totalDistanceKm: number;
+  durationHours: number;
   idleDays: number;
+  pricingMode: VehiclePricingMode;
   ratePerKm: number;
+  hourlyRate: number;
+  mixedKmRate: number;
   basePrice: number;
   downtimeCharge: number;
+  downtimePricingMode: DowntimePricingMode;
+  wheelchairSurchargePercent: number;
+  wheelchairSurchargeBase: WheelchairSurchargeBase;
   wheelchairSurcharge: number;
+  extraSuitcaseFee: number;
   extraSuitcaseCharge: number;
+  tollsAndParking: number;
+  marginPercent: number;
+  marginAmount: number;
+  subtotalExVat: number;
+  vatPercent: number;
+  vatAmount: number;
   fixedTourPrice: number | null;
   tourDurationHours: number | null;
   totalAmount: number;
@@ -52,6 +142,10 @@ export function roundCurrency(value: number): number {
 
 export function roundDistance(km: number): number {
   return Math.round((Math.max(0, km) + Number.EPSILON) * 100) / 100;
+}
+
+export function roundRate(rate: number): number {
+  return Math.round((Math.max(0, rate) + Number.EPSILON) * 10000) / 10000;
 }
 
 /**
@@ -76,12 +170,6 @@ export function parseIsoDateUtc(dateStr: string | null | undefined): number | nu
 /**
  * Calculates the exact number of idle days between outbound and return travel dates,
  * strictly excluding both the outbound and return travel dates.
- *
- * Examples:
- * - Same day (2026-12-15 -> 2026-12-15): 0 idle days
- * - Next day (2026-12-15 -> 2026-12-16): 0 idle days
- * - 15 Dec -> 17 Dec (parked on 16th): 1 idle day
- * - 15 Dec -> 20 Dec (parked on 16, 17, 18, 19): 4 idle days
  */
 export function calculateIdleDays(
   outboundDate: string,
@@ -96,17 +184,113 @@ export function calculateIdleDays(
 }
 
 /**
- * Computes the exact booking quotation according to AUTOCARES REHENE's rules:
- * - One-way: totalDistanceKm * oneWayRatePerKm (€3.00 default)
- * - Return: (outboundKm + returnKm) * returnRatePerKm (€1.50 default) + downtimeCharge
- * - Valencia City Tour: fixed half-day (€500 / 5h) or full-day (€1,000 / 10h)
+ * Computes the complete booking quotation using per-bus rules (with global fallbacks):
+ * - Pricing modes: `per_km`, `per_hour`, or `mixed` (hour + km)
+ * - Wheelchair surcharge: STRICTLY FLAT percentage once per booking (1, 5, or 20 users = same %)
+ *   applied to either `base_only` or `total` (`basePrice + downtimeCharge`)
+ * - Extra suitcases: per-bus configurable unit fee
+ * - Tolls & parking, commercial margin %, and VAT/IVA % (all editable per bus)
  */
 export function calculateQuotationPrice(
   input: PriceCalculationInput
 ): PriceCalculationResult {
-  const { tripType, pricing } = input;
-  const wcCount = Math.max(0, input.wheelchairCount || 0);
-  const scCount = Math.max(0, input.extraSuitcaseCount || 0);
+  const { tripType, pricing, vehicle } = input;
+  const wcCount = Math.max(0, Number(input.wheelchairCount || 0));
+  const scCount = Math.max(0, Number(input.extraSuitcaseCount || 0));
+
+  const pricingMode: VehiclePricingMode =
+    vehicle?.pricingMode === 'mixed' || vehicle?.pricingMode === 'per_hour'
+      ? vehicle.pricingMode
+      : 'per_km';
+
+  const downtimePricingMode: DowntimePricingMode =
+    vehicle?.downtimePricingMode === 'per_idle_day' || vehicle?.downtimePricingMode === 'fixed'
+      ? vehicle.downtimePricingMode
+      : pricing.downtimePricingMode === 'per_idle_day'
+        ? 'per_idle_day'
+        : 'fixed';
+
+  const wcPercent =
+    vehicle?.wheelchairSurchargePercent !== undefined && vehicle?.wheelchairSurchargePercent !== null
+      ? Math.max(0, Number(vehicle.wheelchairSurchargePercent))
+      : 30;
+  const wcBase: WheelchairSurchargeBase =
+    vehicle?.wheelchairSurchargeBase === 'total' ? 'total' : 'base_only';
+
+  const extraSuitcaseFee =
+    vehicle?.extraSuitcaseFee !== undefined && vehicle?.extraSuitcaseFee !== null
+      ? roundCurrency(Math.max(0, Number(vehicle.extraSuitcaseFee)))
+      : 5;
+
+  const marginPercent =
+    vehicle?.marginPercent !== undefined && vehicle?.marginPercent !== null
+      ? Math.max(0, Number(vehicle.marginPercent))
+      : 0;
+
+  const vatPercent =
+    vehicle?.vatPercent !== undefined && vehicle?.vatPercent !== null
+      ? Math.max(0, Number(vehicle.vatPercent))
+      : 0;
+
+  const tollsAndParking =
+    input.tollsAndParkingOverride !== undefined && input.tollsAndParkingOverride !== null
+      ? roundCurrency(Math.max(0, Number(input.tollsAndParkingOverride)))
+      : vehicle?.tollsAndParking !== undefined && vehicle?.tollsAndParking !== null
+        ? roundCurrency(Math.max(0, Number(vehicle.tollsAndParking)))
+        : 0;
+
+  const finalizeTotals = (
+    basePrice: number,
+    downtimeCharge: number,
+    extra: Pick<
+      PriceCalculationResult,
+      | 'outboundDistanceKm'
+      | 'returnDistanceKm'
+      | 'totalDistanceKm'
+      | 'durationHours'
+      | 'idleDays'
+      | 'pricingMode'
+      | 'ratePerKm'
+      | 'hourlyRate'
+      | 'mixedKmRate'
+      | 'fixedTourPrice'
+      | 'tourDurationHours'
+    >
+  ): PriceCalculationResult => {
+    // STRICTLY FLAT percentage once per booking (whether 1, 5, or 20 wheelchair users)
+    const wcTarget = wcBase === 'total' ? basePrice + downtimeCharge : basePrice;
+    const wheelchairSurcharge =
+      wcCount > 0 && wcPercent > 0 ? roundCurrency(wcTarget * (wcPercent / 100)) : 0;
+
+    const extraSuitcaseCharge = roundCurrency(scCount * extraSuitcaseFee);
+    const preMarginSubtotal = roundCurrency(
+      basePrice + downtimeCharge + wheelchairSurcharge + extraSuitcaseCharge + tollsAndParking
+    );
+    const marginAmount =
+      marginPercent > 0 ? roundCurrency(preMarginSubtotal * (marginPercent / 100)) : 0;
+    const subtotalExVat = roundCurrency(preMarginSubtotal + marginAmount);
+    const vatAmount = vatPercent > 0 ? roundCurrency(subtotalExVat * (vatPercent / 100)) : 0;
+    const totalAmount = roundCurrency(subtotalExVat + vatAmount);
+
+    return {
+      ...extra,
+      basePrice: roundCurrency(basePrice),
+      downtimeCharge: roundCurrency(downtimeCharge),
+      downtimePricingMode,
+      wheelchairSurchargePercent: wcPercent,
+      wheelchairSurchargeBase: wcBase,
+      wheelchairSurcharge,
+      extraSuitcaseFee,
+      extraSuitcaseCharge,
+      tollsAndParking,
+      marginPercent,
+      marginAmount,
+      subtotalExVat,
+      vatPercent,
+      vatAmount,
+      totalAmount,
+    };
+  };
 
   if (tripType === 'valencia_tour') {
     const pkg: TourPackage = input.tourPackage === 'full_day' ? 'full_day' : 'half_day';
@@ -118,95 +302,123 @@ export function calculateQuotationPrice(
         ? pricing.valenciaFullDayDurationHours
         : pricing.valenciaHalfDayDurationHours;
 
-    const wheelchairSurcharge = wcCount > 0 ? roundCurrency(fixedTourPrice * 0.30) : 0;
-    const extraSuitcaseCharge = roundCurrency(scCount * 5);
-    const totalAmount = roundCurrency(fixedTourPrice + wheelchairSurcharge + extraSuitcaseCharge);
-
-    return {
+    return finalizeTotals(fixedTourPrice, 0, {
       outboundDistanceKm: 0,
       returnDistanceKm: 0,
       totalDistanceKm: 0,
+      durationHours: tourDurationHours,
       idleDays: 0,
+      pricingMode: 'per_km',
       ratePerKm: 0,
-      basePrice: fixedTourPrice,
-      downtimeCharge: 0,
-      wheelchairSurcharge,
-      extraSuitcaseCharge,
+      hourlyRate: 0,
+      mixedKmRate: 0,
       fixedTourPrice,
       tourDurationHours,
-      totalAmount,
-    };
+    });
   }
 
   const outboundKm = roundDistance(input.outboundDistanceKm);
-
-  if (tripType === 'one_way') {
-    const rate = roundCurrency(pricing.oneWayRatePerKm);
-    const basePrice = roundCurrency(outboundKm * rate);
-    const wheelchairSurcharge = wcCount > 0 ? roundCurrency(basePrice * 0.30 * wcCount) : 0;
-    const extraSuitcaseCharge = roundCurrency(scCount * 5);
-    const totalAmount = roundCurrency(basePrice + wheelchairSurcharge + extraSuitcaseCharge);
-
-    return {
-      outboundDistanceKm: outboundKm,
-      returnDistanceKm: 0,
-      totalDistanceKm: outboundKm,
-      idleDays: 0,
-      ratePerKm: rate,
-      basePrice,
-      downtimeCharge: 0,
-      wheelchairSurcharge,
-      extraSuitcaseCharge,
-      fixedTourPrice: null,
-      tourDurationHours: null,
-      totalAmount,
-    };
-  }
-
-  // Return trip
-  const returnKm = roundDistance(
-    input.returnDistanceKm !== undefined ? input.returnDistanceKm : outboundKm
-  );
+  const returnKm =
+    tripType === 'return'
+      ? roundDistance(input.returnDistanceKm !== undefined ? input.returnDistanceKm : outboundKm)
+      : 0;
   const totalDistanceKm = roundDistance(outboundKm + returnKm);
-  const rate = roundCurrency(pricing.returnRatePerKm);
-  const basePrice = roundCurrency(totalDistanceKm * rate);
 
-  const idleDays = calculateIdleDays(input.outboundDate, input.returnDate);
-  const effectiveVehicleFee =
-    input.vehicleDowntimeFee !== undefined && input.vehicleDowntimeFee !== null
-      ? Number(input.vehicleDowntimeFee)
-      : Number(pricing.defaultDowntimeFee);
+  // Estimate duration from distance (~75 km/h avg) only if caller did not supply route duration
+  const durationHours =
+    input.durationHours !== undefined && input.durationHours !== null && Number(input.durationHours) > 0
+      ? roundCurrency(Number(input.durationHours))
+      : totalDistanceKm > 0
+        ? roundCurrency(totalDistanceKm / 75)
+        : 0;
 
-  let downtimeCharge = 0;
-  if (input.downtimeOverride !== undefined && input.downtimeOverride !== null) {
-    downtimeCharge = roundCurrency(Math.max(0, Number(input.downtimeOverride)));
-  } else if (idleDays > 0) {
-    const mode: DowntimePricingMode =
-      pricing.downtimePricingMode === 'per_idle_day' ? 'per_idle_day' : 'fixed';
-    downtimeCharge =
-      mode === 'per_idle_day'
-        ? roundCurrency(effectiveVehicleFee * idleDays)
-        : roundCurrency(effectiveVehicleFee);
+  const effectiveOneWayRate =
+    vehicle?.oneWayRatePerKm !== undefined && vehicle?.oneWayRatePerKm !== null && Number(vehicle.oneWayRatePerKm) > 0
+      ? roundRate(Number(vehicle.oneWayRatePerKm))
+      : roundRate(Number(pricing.oneWayRatePerKm));
+
+  const effectiveReturnRate =
+    vehicle?.returnRatePerKm !== undefined && vehicle?.returnRatePerKm !== null && Number(vehicle.returnRatePerKm) > 0
+      ? roundRate(Number(vehicle.returnRatePerKm))
+      : roundRate(Number(pricing.returnRatePerKm));
+
+  const effectiveKmRate = tripType === 'return' ? effectiveReturnRate : effectiveOneWayRate;
+
+  const effectiveHourlyRate =
+    vehicle?.hourlyRate !== undefined && vehicle?.hourlyRate !== null && Number(vehicle.hourlyRate) > 0
+      ? roundRate(Number(vehicle.hourlyRate))
+      : 0;
+
+  const effectiveMixedHourlyRate =
+    vehicle?.mixedHourlyRate !== undefined && vehicle?.mixedHourlyRate !== null && Number(vehicle.mixedHourlyRate) > 0
+      ? roundRate(Number(vehicle.mixedHourlyRate))
+      : effectiveHourlyRate;
+
+  const effectiveMixedKmRate =
+    vehicle?.mixedKmRate !== undefined && vehicle?.mixedKmRate !== null && Number(vehicle.mixedKmRate) >= 0
+      ? roundRate(Number(vehicle.mixedKmRate))
+      : 0;
+
+  let basePrice = 0;
+  let usedRatePerKm = effectiveKmRate;
+  let usedHourlyRate = 0;
+  let usedMixedKmRate = 0;
+
+  if (pricingMode === 'per_hour' && effectiveHourlyRate > 0) {
+    basePrice = roundCurrency(durationHours * effectiveHourlyRate);
+    usedRatePerKm = 0;
+    usedHourlyRate = effectiveHourlyRate;
+  } else if (pricingMode === 'mixed' && (effectiveMixedHourlyRate > 0 || effectiveMixedKmRate > 0)) {
+    basePrice = roundCurrency(
+      durationHours * effectiveMixedHourlyRate + totalDistanceKm * effectiveMixedKmRate
+    );
+    usedRatePerKm = 0;
+    usedHourlyRate = effectiveMixedHourlyRate;
+    usedMixedKmRate = effectiveMixedKmRate;
+  } else {
+    basePrice = roundCurrency(totalDistanceKm * effectiveKmRate);
+    usedRatePerKm = effectiveKmRate;
   }
 
-  const wheelchairSurcharge = wcCount > 0 ? roundCurrency(basePrice * 0.30 * wcCount) : 0;
-  const extraSuitcaseCharge = roundCurrency(scCount * 5);
-  const totalAmount = roundCurrency(basePrice + downtimeCharge + wheelchairSurcharge + extraSuitcaseCharge);
+  let idleDays = 0;
+  let downtimeCharge = 0;
+  if (tripType === 'return') {
+    idleDays = calculateIdleDays(input.outboundDate, input.returnDate);
+    const effectiveVehicleFee =
+      vehicle?.downtimeFee !== undefined && vehicle?.downtimeFee !== null
+        ? Number(vehicle.downtimeFee)
+        : input.vehicleDowntimeFee !== undefined && input.vehicleDowntimeFee !== null
+          ? Number(input.vehicleDowntimeFee)
+          : Number(pricing.defaultDowntimeFee);
 
-  return {
+    if (input.downtimeOverride !== undefined && input.downtimeOverride !== null) {
+      downtimeCharge = roundCurrency(Math.max(0, Number(input.downtimeOverride)));
+    } else if (idleDays > 0) {
+      downtimeCharge =
+        downtimePricingMode === 'per_idle_day'
+          ? roundCurrency(effectiveVehicleFee * idleDays)
+          : roundCurrency(effectiveVehicleFee);
+    }
+  }
+
+  return finalizeTotals(basePrice, downtimeCharge, {
     outboundDistanceKm: outboundKm,
     returnDistanceKm: returnKm,
     totalDistanceKm,
+    durationHours,
     idleDays,
-    ratePerKm: rate,
-    basePrice,
-    downtimeCharge,
-    wheelchairSurcharge,
-    extraSuitcaseCharge,
+    pricingMode:
+      pricingMode === 'per_hour' && effectiveHourlyRate > 0
+        ? 'per_hour'
+        : pricingMode === 'mixed' && (effectiveMixedHourlyRate > 0 || effectiveMixedKmRate > 0)
+          ? 'mixed'
+          : 'per_km',
+    ratePerKm: usedRatePerKm,
+    hourlyRate: usedHourlyRate,
+    mixedKmRate: usedMixedKmRate,
     fixedTourPrice: null,
     tourDurationHours: null,
-    totalAmount,
-  };
+  });
 }
 
 /**

@@ -60,6 +60,7 @@ export const BookingsPanel: React.FC<BookingsPanelProps> = ({
   const [editReturnDate, setEditReturnDate] = useState('');
   const [editPassengers, setEditPassengers] = useState(1);
   const [editDowntimeOverride, setEditDowntimeOverride] = useState('');
+  const [editTollsAndParking, setEditTollsAndParking] = useState('');
   const [editTotalOverride, setEditTotalOverride] = useState('');
   const [editComments, setEditComments] = useState('');
 
@@ -71,6 +72,7 @@ export const BookingsPanel: React.FC<BookingsPanelProps> = ({
     setEditReturnDate(b.returnDate || '');
     setEditPassengers(b.passengers);
     setEditDowntimeOverride(b.downtimeOverride !== null ? String(b.downtimeOverride) : '');
+    setEditTollsAndParking(b.tollsAndParking ? String(b.tollsAndParking) : '');
     setEditTotalOverride('');
     setEditComments(b.comments || '');
     setFeedback(null);
@@ -107,6 +109,8 @@ export const BookingsPanel: React.FC<BookingsPanelProps> = ({
         passengers: Number(editPassengers),
         downtimeOverride:
           editDowntimeOverride.trim() === '' ? null : Number(editDowntimeOverride),
+        tollsAndParking:
+          editTollsAndParking.trim() === '' ? 0 : Number(editTollsAndParking),
         comments: editComments.trim() || null,
       };
       if (editTotalOverride.trim() !== '') {
@@ -509,6 +513,21 @@ export const BookingsPanel: React.FC<BookingsPanelProps> = ({
                   </p>
                 </div>
               )}
+
+              <div>
+                <label className="block text-xs font-semibold text-neutral-600 mb-1">
+                  Tolls &amp; Parking (EUR)
+                </label>
+                <input
+                  type="number"
+                  min={0}
+                  step="0.01"
+                  value={editTollsAndParking}
+                  onChange={(e) => setEditTollsAndParking(e.target.value)}
+                  placeholder="0.00"
+                  className="w-full px-3 py-2 text-sm border border-neutral-200 rounded-xl font-mono"
+                />
+              </div>
 
               <div className="sm:col-span-2">
                 <label className="block text-xs font-semibold text-neutral-600 mb-1">
