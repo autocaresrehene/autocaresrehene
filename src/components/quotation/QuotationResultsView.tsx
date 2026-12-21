@@ -767,7 +767,8 @@ export const QuotationResultsView: React.FC<QuotationResultsViewProps> = ({
                         {quotation.vehicleCategory} · {quotation.vehicleSeats} {t.form.seats}
                       </p>
                       <p className="text-xs text-neutral-500">
-                        {quotation.passengers} passengers · {quotation.luggageCount} bags
+                        {quotation.passengers}{' '}
+                        {language === 'es' ? 'pasajeros' : language === 'fr' ? 'passagers' : 'passengers'}
                       </p>
                     </div>
                   </div>

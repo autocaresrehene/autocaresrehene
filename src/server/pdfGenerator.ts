@@ -125,8 +125,8 @@ const PDF_LABELS: Record<Language, PdfLabelSet> = {
     tollsLine: 'Tolls & Parking',
     subtotalExVatLine: 'Subtotal (Excl. VAT)',
     vatLine: (pct) => `VAT (${pct}%)`,
-    totalAmountInclVat: 'TOTAL QUOTATION AMOUNT (VAT Included)',
-    totalAmountExVat: 'TOTAL QUOTATION AMOUNT (EUR)',
+    totalAmountInclVat: 'TOTAL QUOTATION AMOUNT (VAT / IVA Included)',
+    totalAmountExVat: 'TOTAL QUOTATION AMOUNT (VAT / IVA Included)',
     tripTypeNames: {
       one_way: 'One-Way Private Coach Transfer',
       return: 'Return Private Coach Charter',
@@ -135,7 +135,7 @@ const PDF_LABELS: Record<Language, PdfLabelSet> = {
     footerNoteInclVat:
       'All prices are expressed in Euros (EUR) and include private coach hire with a professional licensed driver (VAT included). Confirmation is subject to fleet availability at booking confirmation.',
     footerNoteExVat:
-      'All prices are expressed in Euros (EUR) and include private coach hire with a professional licensed driver. Confirmation is subject to fleet availability at booking confirmation.',
+      'All prices are expressed in Euros (EUR) and include private coach hire with a professional licensed driver (VAT included). Confirmation is subject to fleet availability at booking confirmation.',
     contactLine:
       'AUTOCARES REHENE  |  WhatsApp: +34 692 38 01 85  |  Tel: +34 692 38 01 85  |  info@autocaresrehene.com',
     idleDaysSuffix: 'idle day(s)',
@@ -199,7 +199,7 @@ const PDF_LABELS: Record<Language, PdfLabelSet> = {
     subtotalExVatLine: 'Sous-total (HT)',
     vatLine: (pct) => `TVA (${pct}%)`,
     totalAmountInclVat: 'MONTANT TOTAL DU DEVIS (TVA Incluse)',
-    totalAmountExVat: 'MONTANT TOTAL DU DEVIS (EUR)',
+    totalAmountExVat: 'MONTANT TOTAL DU DEVIS (TVA Incluse)',
     tripTypeNames: {
       one_way: 'Transfert Privé Aller Simple',
       return: 'Location d’Autocar Aller-Retour',
@@ -208,7 +208,7 @@ const PDF_LABELS: Record<Language, PdfLabelSet> = {
     footerNoteInclVat:
       'Tous les tarifs sont exprimés en Euros (EUR) et incluent l’autocar privé avec chauffeur professionnel (TVA incluse). Confirmation sous réserve de disponibilité lors de la validation.',
     footerNoteExVat:
-      'Tous les tarifs sont exprimés en Euros (EUR) et incluent l’autocar privé avec chauffeur professionnel. Confirmation sous réserve de disponibilité lors de la validation.',
+      'Tous les tarifs sont exprimés en Euros (EUR) et incluent l’autocar privé avec chauffeur professionnel (TVA incluse). Confirmation sous réserve de disponibilité lors de la validation.',
     contactLine:
       'AUTOCARES REHENE  |  WhatsApp : +34 692 38 01 85  |  Tél : +34 692 38 01 85  |  info@autocaresrehene.com',
     idleDaysSuffix: 'jour(s) immo.',
@@ -271,8 +271,8 @@ const PDF_LABELS: Record<Language, PdfLabelSet> = {
     tollsLine: 'Peajes y Aparcamiento',
     subtotalExVatLine: 'Subtotal (sin IVA)',
     vatLine: (pct) => `IVA (${pct}%)`,
-    totalAmountInclVat: 'IMPORTE TOTAL DEL PRESUPUESTO (IVA INCLUIDO)',
-    totalAmountExVat: 'IMPORTE TOTAL DEL PRESUPUESTO (EUR)',
+    totalAmountInclVat: 'IMPORTE TOTAL DEL PRESUPUESTO (IVA incluido)',
+    totalAmountExVat: 'IMPORTE TOTAL DEL PRESUPUESTO (IVA incluido)',
     tripTypeNames: {
       one_way: 'Traslado Privado Solo Ida',
       return: 'Servicio Privado Ida y Vuelta',
@@ -281,7 +281,7 @@ const PDF_LABELS: Record<Language, PdfLabelSet> = {
     footerNoteInclVat:
       'Todos los importes están expresados en Euros (EUR) e incluyen autocar privado con conductor profesional (IVA incluido). Confirmación sujeta a disponibilidad de flota.',
     footerNoteExVat:
-      'Todos los importes están expresados en Euros (EUR) e incluyen autocar privado con conductor profesional. Confirmación sujeta a disponibilidad de flota.',
+      'Todos los importes están expresados en Euros (EUR) e incluyen autocar privado con conductor profesional (IVA incluido). Confirmación sujeta a disponibilidad de flota.',
     contactLine:
       'AUTOCARES REHENE  |  WhatsApp: +34 692 38 01 85  |  Tel: +34 692 38 01 85  |  info@autocaresrehene.com',
     idleDaysSuffix: 'día(s) de estancia',
@@ -476,7 +476,7 @@ export async function generateQuotationPdfBuffer(
         { width: colW - 20 }
       )
       .text(
-        `${L.passengers}: ${snapshot.passengers}   |   ${L.luggage}: ${snapshot.luggageCount}`,
+        `${L.passengers}: ${snapshot.passengers}`,
         rightX + 10,
         y + 53,
         { width: colW - 20 }

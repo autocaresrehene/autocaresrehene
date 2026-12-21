@@ -1055,15 +1055,15 @@ var PDF_LABELS = {
     tollsLine: "Tolls & Parking",
     subtotalExVatLine: "Subtotal (Excl. VAT)",
     vatLine: (pct) => `VAT (${pct}%)`,
-    totalAmountInclVat: "TOTAL QUOTATION AMOUNT (VAT Included)",
-    totalAmountExVat: "TOTAL QUOTATION AMOUNT (EUR)",
+    totalAmountInclVat: "TOTAL QUOTATION AMOUNT (VAT / IVA Included)",
+    totalAmountExVat: "TOTAL QUOTATION AMOUNT (VAT / IVA Included)",
     tripTypeNames: {
       one_way: "One-Way Private Coach Transfer",
       return: "Return Private Coach Charter",
       valencia_tour: "Valencia City Tour"
     },
     footerNoteInclVat: "All prices are expressed in Euros (EUR) and include private coach hire with a professional licensed driver (VAT included). Confirmation is subject to fleet availability at booking confirmation.",
-    footerNoteExVat: "All prices are expressed in Euros (EUR) and include private coach hire with a professional licensed driver. Confirmation is subject to fleet availability at booking confirmation.",
+    footerNoteExVat: "All prices are expressed in Euros (EUR) and include private coach hire with a professional licensed driver (VAT included). Confirmation is subject to fleet availability at booking confirmation.",
     contactLine: "AUTOCARES REHENE  |  WhatsApp: +34 692 38 01 85  |  Tel: +34 692 38 01 85  |  info@autocaresrehene.com",
     idleDaysSuffix: "idle day(s)",
     kmUnit: "km",
@@ -1126,14 +1126,14 @@ var PDF_LABELS = {
     subtotalExVatLine: "Sous-total (HT)",
     vatLine: (pct) => `TVA (${pct}%)`,
     totalAmountInclVat: "MONTANT TOTAL DU DEVIS (TVA Incluse)",
-    totalAmountExVat: "MONTANT TOTAL DU DEVIS (EUR)",
+    totalAmountExVat: "MONTANT TOTAL DU DEVIS (TVA Incluse)",
     tripTypeNames: {
       one_way: "Transfert Priv\xE9 Aller Simple",
       return: "Location d\u2019Autocar Aller-Retour",
       valencia_tour: "Visite de Valence"
     },
     footerNoteInclVat: "Tous les tarifs sont exprim\xE9s en Euros (EUR) et incluent l\u2019autocar priv\xE9 avec chauffeur professionnel (TVA incluse). Confirmation sous r\xE9serve de disponibilit\xE9 lors de la validation.",
-    footerNoteExVat: "Tous les tarifs sont exprim\xE9s en Euros (EUR) et incluent l\u2019autocar priv\xE9 avec chauffeur professionnel. Confirmation sous r\xE9serve de disponibilit\xE9 lors de la validation.",
+    footerNoteExVat: "Tous les tarifs sont exprim\xE9s en Euros (EUR) et incluent l\u2019autocar priv\xE9 avec chauffeur professionnel (TVA incluse). Confirmation sous r\xE9serve de disponibilit\xE9 lors de la validation.",
     contactLine: "AUTOCARES REHENE  |  WhatsApp : +34 692 38 01 85  |  T\xE9l : +34 692 38 01 85  |  info@autocaresrehene.com",
     idleDaysSuffix: "jour(s) immo.",
     kmUnit: "km",
@@ -1195,15 +1195,15 @@ var PDF_LABELS = {
     tollsLine: "Peajes y Aparcamiento",
     subtotalExVatLine: "Subtotal (sin IVA)",
     vatLine: (pct) => `IVA (${pct}%)`,
-    totalAmountInclVat: "IMPORTE TOTAL DEL PRESUPUESTO (IVA INCLUIDO)",
-    totalAmountExVat: "IMPORTE TOTAL DEL PRESUPUESTO (EUR)",
+    totalAmountInclVat: "IMPORTE TOTAL DEL PRESUPUESTO (IVA incluido)",
+    totalAmountExVat: "IMPORTE TOTAL DEL PRESUPUESTO (IVA incluido)",
     tripTypeNames: {
       one_way: "Traslado Privado Solo Ida",
       return: "Servicio Privado Ida y Vuelta",
       valencia_tour: "Tour por Valencia"
     },
     footerNoteInclVat: "Todos los importes est\xE1n expresados en Euros (EUR) e incluyen autocar privado con conductor profesional (IVA incluido). Confirmaci\xF3n sujeta a disponibilidad de flota.",
-    footerNoteExVat: "Todos los importes est\xE1n expresados en Euros (EUR) e incluyen autocar privado con conductor profesional. Confirmaci\xF3n sujeta a disponibilidad de flota.",
+    footerNoteExVat: "Todos los importes est\xE1n expresados en Euros (EUR) e incluyen autocar privado con conductor profesional (IVA incluido). Confirmaci\xF3n sujeta a disponibilidad de flota.",
     contactLine: "AUTOCARES REHENE  |  WhatsApp: +34 692 38 01 85  |  Tel: +34 692 38 01 85  |  info@autocaresrehene.com",
     idleDaysSuffix: "d\xEDa(s) de estancia",
     kmUnit: "km",
@@ -1328,7 +1328,7 @@ async function generateQuotationPdfBuffer(snapshot, payment) {
       y + 38,
       { width: colW - 20 }
     ).text(
-      `${L.passengers}: ${snapshot.passengers}   |   ${L.luggage}: ${snapshot.luggageCount}`,
+      `${L.passengers}: ${snapshot.passengers}`,
       rightX + 10,
       y + 53,
       { width: colW - 20 }

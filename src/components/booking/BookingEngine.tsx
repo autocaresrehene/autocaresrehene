@@ -1209,13 +1209,22 @@ export const BookingEngine: React.FC<BookingEngineProps> = ({
                 <div>
                   <label
                     htmlFor="extra-suitcase-count"
-                    className="block text-sm font-semibold text-white mb-2"
+                    className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 text-sm font-semibold text-white mb-2"
                   >
-                    {language === 'es'
-                      ? `Extra Maleta (€${selectedVehicle?.extraSuitcaseFee ?? 5} / u.)`
-                      : language === 'fr'
-                        ? `Valise supplémentaire (€${selectedVehicle?.extraSuitcaseFee ?? 5})`
-                        : `Extra Suitcase (€${selectedVehicle?.extraSuitcaseFee ?? 5} each)`}
+                    <span>
+                      {language === 'es'
+                        ? `Extra Maleta (€${selectedVehicle?.extraSuitcaseFee ?? 5} / u.)`
+                        : language === 'fr'
+                          ? `Valise supplémentaire (€${selectedVehicle?.extraSuitcaseFee ?? 5})`
+                          : `Extra Suitcase (€${selectedVehicle?.extraSuitcaseFee ?? 5} each)`}
+                    </span>
+                    <span className="text-xs font-normal text-neutral-400">
+                      {language === 'es'
+                        ? '(hasta 20kg · 80x120x120)'
+                        : language === 'fr'
+                          ? '(jusqu’à 20kg · 80x120x120)'
+                          : '(up to 20kg · 80x120x120)'}
+                    </span>
                   </label>
                   <div className="flex items-center gap-3">
                     <button
