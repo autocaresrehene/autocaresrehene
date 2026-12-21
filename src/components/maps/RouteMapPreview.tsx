@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Map as GoogleMap, useMap, useMapsLibrary } from '@vis.gl/react-google-maps';
 import { AlertCircle, Loader2, Navigation, RefreshCw } from 'lucide-react';
-import type { RouteEndpoint, TripType } from '../../types/booking';
+import type { PricingSettings, RouteEndpoint, TripType } from '../../types/booking';
 
 export interface ComputedRouteResult {
   outboundKm: number;
@@ -10,13 +10,30 @@ export interface ComputedRouteResult {
   durationMinutes: number;
   outboundDurationMinutes: number;
   returnDurationMinutes: number;
+  deadheadOutboundKm: number;
+  deadheadReturnKm: number;
+  deadheadKm: number;
+  deadheadDurationMinutes: number;
 }
+
+export type DepotRoutingConfig = Pick<
+  PricingSettings,
+  | 'depotEnabled'
+  | 'depotAddress'
+  | 'depotLat'
+  | 'depotLng'
+  | 'oneWayDeadheadOutbound'
+  | 'oneWayDeadheadReturn'
+  | 'returnDeadheadOutbound'
+  | 'returnDeadheadReturn'
+>;
 
 interface RouteMapPreviewProps {
   tripType: TripType;
   origin: RouteEndpoint;
   destination: RouteEndpoint;
   stops: RouteEndpoint[];
+  depot?: DepotRoutingConfig | null;
   onRouteComputed: (result: ComputedRouteResult | null) => void;
   onRouteError?: (message: string | null) => void;
   labels: {
@@ -50,6 +67,7 @@ interface RouteLayerProps {
   origin: RouteEndpoint;
   destination: RouteEndpoint;
   stops: RouteEndpoint[];
+  depot?: DepotRoutingConfig | null;
   retryToken: number;
   onResult: (res: ComputedRouteResult | null) => void;
   onStatus: (state: { loading: boolean; error: string | null; summary: ComputedRouteResult | null }) => void;
@@ -60,6 +78,7 @@ const RouteCalculatorLayer: React.FC<RouteLayerProps> = ({
   origin,
   destination,
   stops,
+  depot,
   retryToken,
   onResult,
   onStatus,
@@ -76,6 +95,7 @@ const RouteCalculatorLayer: React.FC<RouteLayerProps> = ({
   const originRef = useRef(origin);
   const destinationRef = useRef(destination);
   const stopsRef = useRef(stops);
+  const depotRef = useRef(depot);
   const onResultRef = useRef(onResult);
   const onStatusRef = useRef(onStatus);
 
@@ -83,6 +103,7 @@ const RouteCalculatorLayer: React.FC<RouteLayerProps> = ({
     originRef.current = origin;
     destinationRef.current = destination;
     stopsRef.current = stops;
+    depotRef.current = depot;
     onResultRef.current = onResult;
     onStatusRef.current = onStatus;
   });
@@ -90,6 +111,9 @@ const RouteCalculatorLayer: React.FC<RouteLayerProps> = ({
   const originKey = serializeEndpoint(origin);
   const destinationKey = serializeEndpoint(destination);
   const stopsKey = stops.map(serializeEndpoint).filter(Boolean).join('|');
+  const depotKey = depot?.depotEnabled
+    ? `${depot.depotLat ?? ''},${depot.depotLng ?? ''}|${depot.depotAddress ?? ''}|${depot.oneWayDeadheadOutbound ? 1 : 0}${depot.oneWayDeadheadReturn ? 1 : 0}${depot.returnDeadheadOutbound ? 1 : 0}${depot.returnDeadheadReturn ? 1 : 0}`
+    : 'off';
 
   const clearMapOverlays = () => {
     polylinesRef.current.forEach((p) => p.setMap(null));
@@ -180,7 +204,7 @@ const RouteCalculatorLayer: React.FC<RouteLayerProps> = ({
 
     if (!map) return;
 
-    const requestKey = `${tripType}::${originKey}->${stopsKey}->${destinationKey}::${retryToken}`;
+    const requestKey = `${tripType}::${originKey}->${stopsKey}->${destinationKey}::${depotKey}::${retryToken}`;
     if (lastFetchedKeyRef.current === requestKey) {
       polylinesRef.current.forEach((p) => {
         if (p.getMap() !== map) p.setMap(map);
@@ -314,6 +338,121 @@ const RouteCalculatorLayer: React.FC<RouteLayerProps> = ({
         }
       }
 
+      const computeSingleLeg = async (
+        fromLoc: string | google.maps.LatLngLiteral,
+        toLoc: string | google.maps.LatLngLiteral,
+        fromFallback?: { lat?: number; lng?: number },
+        toFallback?: { lat?: number; lng?: number }
+      ): Promise<{ km: number; minutes: number }> => {
+        try {
+          const ds = new google.maps.DirectionsService();
+          const res = await new Promise<google.maps.DirectionsResult>((resolve, reject) => {
+            ds.route(
+              { origin: fromLoc, destination: toLoc, travelMode: google.maps.TravelMode.DRIVING },
+              (result, status) => {
+                if (status === 'OK' && result) resolve(result);
+                else reject(new Error(`Directions status: ${status}`));
+              }
+            );
+          });
+          const leg = res.routes[0]?.legs[0];
+          const meters = leg?.distance?.value || 0;
+          const seconds = leg?.duration?.value || 0;
+          return {
+            km: Math.round((meters / 1000) * 100) / 100,
+            minutes: Math.round(seconds / 60),
+          };
+        } catch {
+          if (
+            fromFallback?.lat != null &&
+            fromFallback?.lng != null &&
+            toFallback?.lat != null &&
+            toFallback?.lng != null
+          ) {
+            const R = 6371;
+            const dLat = ((toFallback.lat - fromFallback.lat) * Math.PI) / 180;
+            const dLng = ((toFallback.lng - fromFallback.lng) * Math.PI) / 180;
+            const a =
+              Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+              Math.cos((fromFallback.lat * Math.PI) / 180) *
+                Math.cos((toFallback.lat * Math.PI) / 180) *
+                Math.sin(dLng / 2) *
+                Math.sin(dLng / 2);
+            const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+            const km = Math.round(R * c * 1.25 * 100) / 100;
+            return { km, minutes: Math.round((km / 80) * 60) };
+          }
+          return { km: 0, minutes: 0 };
+        }
+      };
+
+      // Calculate empty/positioning deadhead legs from Parking / Depot if enabled
+      let deadheadOutboundKm = 0;
+      let deadheadOutboundMin = 0;
+      let deadheadReturnKm = 0;
+      let deadheadReturnMin = 0;
+
+      const activeDepot = depotRef.current;
+      const hasDepotCoords =
+        activeDepot?.depotEnabled &&
+        activeDepot.depotLat !== null &&
+        activeDepot.depotLng !== null &&
+        Number.isFinite(Number(activeDepot.depotLat)) &&
+        Number.isFinite(Number(activeDepot.depotLng));
+      const hasDepotLoc = hasDepotCoords || Boolean(activeDepot?.depotEnabled && activeDepot?.depotAddress?.trim());
+
+      if (hasDepotLoc && activeDepot) {
+        const depotLoc: string | google.maps.LatLngLiteral = hasDepotCoords
+          ? { lat: Number(activeDepot.depotLat), lng: Number(activeDepot.depotLng) }
+          : activeDepot.depotAddress.trim();
+        const depotFallback = hasDepotCoords
+          ? { lat: Number(activeDepot.depotLat), lng: Number(activeDepot.depotLng) }
+          : undefined;
+        const firstLegStart = directionsResult?.routes?.[0]?.legs?.[0]?.start_location;
+        const lastLegEnd =
+          directionsResult?.routes?.[0]?.legs?.[directionsResult.routes[0].legs.length - 1]
+            ?.end_location;
+        const pickupFallback = firstLegStart
+          ? { lat: firstLegStart.lat(), lng: firstLegStart.lng() }
+          : { lat: originRef.current.lat, lng: originRef.current.lng };
+        const destFallback = lastLegEnd
+          ? { lat: lastLegEnd.lat(), lng: lastLegEnd.lng() }
+          : { lat: destinationRef.current.lat, lng: destinationRef.current.lng };
+
+        const needOut =
+          tripType === 'return'
+            ? Boolean(activeDepot.returnDeadheadOutbound)
+            : Boolean(activeDepot.oneWayDeadheadOutbound);
+        const needRet =
+          tripType === 'return'
+            ? Boolean(activeDepot.returnDeadheadReturn)
+            : Boolean(activeDepot.oneWayDeadheadReturn);
+
+        const [outLeg, retLeg] = await Promise.all([
+          needOut
+            ? computeSingleLeg(depotLoc, toSdkLocation(originRef.current), depotFallback, pickupFallback)
+            : Promise.resolve({ km: 0, minutes: 0 }),
+          needRet
+            ? computeSingleLeg(
+                tripType === 'return'
+                  ? toSdkLocation(originRef.current)
+                  : toSdkLocation(destinationRef.current),
+                depotLoc,
+                tripType === 'return' ? pickupFallback : destFallback,
+                depotFallback
+              )
+            : Promise.resolve({ km: 0, minutes: 0 }),
+        ]);
+
+        deadheadOutboundKm = outLeg.km;
+        deadheadOutboundMin = outLeg.minutes;
+        deadheadReturnKm = retLeg.km;
+        deadheadReturnMin = retLeg.minutes;
+      }
+
+      const deadheadKm = Math.round((deadheadOutboundKm + deadheadReturnKm) * 100) / 100;
+      const deadheadDurationMinutes = deadheadOutboundMin + deadheadReturnMin;
+
       return {
         outboundKm,
         returnKm,
@@ -321,6 +460,10 @@ const RouteCalculatorLayer: React.FC<RouteLayerProps> = ({
         durationMinutes: outboundDurationMinutes + returnDurationMinutes,
         outboundDurationMinutes,
         returnDurationMinutes,
+        deadheadOutboundKm,
+        deadheadReturnKm,
+        deadheadKm,
+        deadheadDurationMinutes,
       };
     };
 
@@ -365,7 +508,7 @@ const RouteCalculatorLayer: React.FC<RouteLayerProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [tripType, routesLib, markerLib, map, originKey, destinationKey, stopsKey, retryToken]);
+  }, [tripType, routesLib, markerLib, map, originKey, destinationKey, stopsKey, depotKey, retryToken]);
 
   useEffect(() => {
     return () => {
@@ -381,6 +524,7 @@ export const RouteMapPreview: React.FC<RouteMapPreviewProps> = ({
   origin,
   destination,
   stops,
+  depot,
   onRouteComputed,
   onRouteError,
   labels,
@@ -420,6 +564,7 @@ export const RouteMapPreview: React.FC<RouteMapPreviewProps> = ({
             origin={origin}
             destination={destination}
             stops={stops}
+            depot={depot}
             retryToken={retryToken}
             onResult={onRouteComputed}
             onStatus={handleStatus}
@@ -497,10 +642,20 @@ export const RouteMapPreview: React.FC<RouteMapPreviewProps> = ({
               ) : (
                 <span className="text-white font-semibold">
                   {labels.totalDistance}:{' '}
-                  <span className="font-mono text-[#FF7A2E]">
+                  <span className="text-[#FF7A2E]">
                     {status.summary.totalKm.toFixed(1)} km
                   </span>
                 </span>
+              )}
+              {status.summary.deadheadKm > 0 && (
+                <>
+                  <span aria-hidden="true" className="text-white/20">
+                    ·
+                  </span>
+                  <span className="text-amber-300 font-semibold">
+                    +{status.summary.deadheadKm.toFixed(1)} km parking
+                  </span>
+                </>
               )}
             </div>
           </div>

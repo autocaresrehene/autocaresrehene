@@ -65,6 +65,15 @@ export interface PricingSettings {
   valenciaHalfDayPrice: number;
   valenciaFullDayDurationHours: number;
   valenciaFullDayPrice: number;
+  // Bus Parking / Depot positioning (deadhead) settings
+  depotEnabled: boolean;
+  depotAddress: string;
+  depotLat: number | null;
+  depotLng: number | null;
+  oneWayDeadheadOutbound: boolean; // Parking -> Pickup
+  oneWayDeadheadReturn: boolean;   // Destination -> Parking
+  returnDeadheadOutbound: boolean; // Parking -> Pickup
+  returnDeadheadReturn: boolean;   // Pickup -> Parking
 }
 
 export interface AvailabilityBlock {
@@ -109,6 +118,12 @@ export interface QuotationSnapshot {
   outboundDistanceKm: number;
   returnDistanceKm: number;
   totalDistanceKm: number;
+  depotAddress: string | null;
+  deadheadOutboundKm: number;
+  deadheadReturnKm: number;
+  deadheadKm: number;
+  deadheadDurationHours: number;
+  deadheadCharge: number;
   durationHours: number;
   idleDays: number;
   pricingMode: VehiclePricingMode;
@@ -158,6 +173,12 @@ export interface BookingRecord {
   outboundDistanceKm: number;
   returnDistanceKm: number;
   totalDistanceKm: number;
+  depotAddress: string | null;
+  deadheadOutboundKm: number;
+  deadheadReturnKm: number;
+  deadheadKm: number;
+  deadheadDurationHours: number;
+  deadheadCharge: number;
   durationHours: number;
   idleDays: number;
   pricingMode: VehiclePricingMode;

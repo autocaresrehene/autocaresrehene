@@ -77,6 +77,15 @@ export const pricingSettings = mysqlTable('pricing_settings', {
   valenciaHalfDayPrice: decimal('valencia_half_day_price', { precision: 10, scale: 2 }).notNull().default('500.00'),
   valenciaFullDayDurationHours: int('valencia_full_day_duration_hours').notNull().default(10),
   valenciaFullDayPrice: decimal('valencia_full_day_price', { precision: 10, scale: 2 }).notNull().default('1000.00'),
+  // Bus Parking / Depot positioning (deadhead) configuration
+  depotEnabled: boolean('depot_enabled').notNull().default(true),
+  depotAddress: varchar('depot_address', { length: 500 }).notNull().default('Parking - Valencia'),
+  depotLat: decimal('depot_lat', { precision: 10, scale: 7 }).default('39.4408610'),
+  depotLng: decimal('depot_lng', { precision: 10, scale: 7 }).default('-0.4245050'),
+  oneWayDeadheadOutbound: boolean('one_way_deadhead_outbound').notNull().default(true),
+  oneWayDeadheadReturn: boolean('one_way_deadhead_return').notNull().default(false),
+  returnDeadheadOutbound: boolean('return_deadhead_outbound').notNull().default(true),
+  returnDeadheadReturn: boolean('return_deadhead_return').notNull().default(false),
   updatedAt: timestamp('updated_at').defaultNow().onUpdateNow().notNull(),
 });
 
@@ -101,6 +110,12 @@ export const bookings = mysqlTable('bookings', {
   outboundDistanceKm: decimal('outbound_distance_km', { precision: 10, scale: 2 }).notNull().default('0.00'),
   returnDistanceKm: decimal('return_distance_km', { precision: 10, scale: 2 }).notNull().default('0.00'),
   totalDistanceKm: decimal('total_distance_km', { precision: 10, scale: 2 }).notNull().default('0.00'),
+  depotAddress: varchar('depot_address', { length: 500 }),
+  deadheadOutboundKm: decimal('deadhead_outbound_km', { precision: 10, scale: 2 }).notNull().default('0.00'),
+  deadheadReturnKm: decimal('deadhead_return_km', { precision: 10, scale: 2 }).notNull().default('0.00'),
+  deadheadKm: decimal('deadhead_km', { precision: 10, scale: 2 }).notNull().default('0.00'),
+  deadheadDurationHours: decimal('deadhead_duration_hours', { precision: 10, scale: 2 }).notNull().default('0.00'),
+  deadheadCharge: decimal('deadhead_charge', { precision: 10, scale: 2 }).notNull().default('0.00'),
   durationHours: decimal('duration_hours', { precision: 10, scale: 2 }).notNull().default('0.00'),
   idleDays: int('idle_days').notNull().default(0),
   pricingMode: varchar('pricing_mode', { length: 20 }).notNull().default('per_km'),

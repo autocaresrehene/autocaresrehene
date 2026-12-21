@@ -228,6 +228,14 @@ export default function App() {
           valenciaHalfDayPrice: 500.0,
           valenciaFullDayDurationHours: 10,
           valenciaFullDayPrice: 1000.0,
+          depotEnabled: true,
+          depotAddress: 'Parking - Valencia',
+          depotLat: 39.440861,
+          depotLng: -0.424505,
+          oneWayDeadheadOutbound: true,
+          oneWayDeadheadReturn: false,
+          returnDeadheadOutbound: true,
+          returnDeadheadReturn: false,
         },
         vehicles: [
           {

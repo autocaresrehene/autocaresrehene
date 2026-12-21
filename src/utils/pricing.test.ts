@@ -19,6 +19,14 @@ const DEFAULT_PRICING: PricingSettings = {
   valenciaHalfDayPrice: 500.0,
   valenciaFullDayDurationHours: 10,
   valenciaFullDayPrice: 1000.0,
+  depotEnabled: true,
+  depotAddress: 'Parking - Valencia',
+  depotLat: 39.440861,
+  depotLng: -0.424505,
+  oneWayDeadheadOutbound: true,
+  oneWayDeadheadReturn: false,
+  returnDeadheadOutbound: true,
+  returnDeadheadReturn: false,
 };
 
 test('TEST 1 — ONE-WAY: 500 km at €3/km equals €1,500', () => {
@@ -360,4 +368,38 @@ test('PER-HOUR MODE: calculates durationHours * hourlyRate', () => {
   assert.equal(res.subtotalExVat, 522.13);
   assert.equal(res.vatAmount, 52.21);
   assert.equal(res.totalAmount, 574.34);
+});
+
+test('PARKING DEADHEAD: adds positioning km and charge for per_km and mixed modes', () => {
+  const perKm = calculateQuotationPrice({
+    tripType: 'one_way',
+    outboundDistanceKm: 100,
+    deadheadOutboundKm: 20,
+    deadheadReturnKm: 0,
+    outboundDate: '2026-12-21',
+    pricing: DEFAULT_PRICING,
+  });
+  assert.equal(perKm.basePrice, 300);
+  assert.equal(perKm.deadheadKm, 20);
+  assert.equal(perKm.deadheadCharge, 60);
+  assert.equal(perKm.totalAmount, 360);
+
+  const mixed = calculateQuotationPrice({
+    tripType: 'return',
+    outboundDistanceKm: 200,
+    returnDistanceKm: 200,
+    durationHours: 6,
+    deadheadOutboundKm: 15,
+    deadheadReturnKm: 15,
+    deadheadDurationHours: 0.5,
+    outboundDate: '2026-12-21',
+    returnDate: '2026-12-21',
+    pricing: DEFAULT_PRICING,
+    vehicle: { pricingMode: 'mixed', mixedHourlyRate: 42, mixedKmRate: 0.7 },
+  });
+  // customer: 6*42 + 400*0.7 = 252 + 280 = 532; deadhead: 0.5*42 + 30*0.7 = 21 + 21 = 42
+  assert.equal(mixed.basePrice, 532);
+  assert.equal(mixed.deadheadKm, 30);
+  assert.equal(mixed.deadheadCharge, 42);
+  assert.equal(mixed.totalAmount, 574);
 });

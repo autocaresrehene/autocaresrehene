@@ -354,6 +354,24 @@ export function ensureMysqlSchemaReady(): Promise<void> {
       await ensureColumnExists(pool, 'bookings', 'vat_percent', 'DECIMAL(5, 2) NOT NULL DEFAULT 0.00');
       await ensureColumnExists(pool, 'bookings', 'vat_amount', 'DECIMAL(10, 2) NOT NULL DEFAULT 0.00');
 
+      // Parking / Depot deadhead configuration on `pricing_settings`
+      await ensureColumnExists(pool, 'pricing_settings', 'depot_enabled', 'BOOLEAN NOT NULL DEFAULT TRUE');
+      await ensureColumnExists(pool, 'pricing_settings', 'depot_address', "VARCHAR(500) NOT NULL DEFAULT 'Parking - Valencia'");
+      await ensureColumnExists(pool, 'pricing_settings', 'depot_lat', 'DECIMAL(10, 7) DEFAULT 39.4408610');
+      await ensureColumnExists(pool, 'pricing_settings', 'depot_lng', 'DECIMAL(10, 7) DEFAULT -0.4245050');
+      await ensureColumnExists(pool, 'pricing_settings', 'one_way_deadhead_outbound', 'BOOLEAN NOT NULL DEFAULT TRUE');
+      await ensureColumnExists(pool, 'pricing_settings', 'one_way_deadhead_return', 'BOOLEAN NOT NULL DEFAULT FALSE');
+      await ensureColumnExists(pool, 'pricing_settings', 'return_deadhead_outbound', 'BOOLEAN NOT NULL DEFAULT TRUE');
+      await ensureColumnExists(pool, 'pricing_settings', 'return_deadhead_return', 'BOOLEAN NOT NULL DEFAULT FALSE');
+
+      // Persisted deadhead positioning breakdown on `bookings`
+      await ensureColumnExists(pool, 'bookings', 'depot_address', 'VARCHAR(500) DEFAULT NULL');
+      await ensureColumnExists(pool, 'bookings', 'deadhead_outbound_km', 'DECIMAL(10, 2) NOT NULL DEFAULT 0.00');
+      await ensureColumnExists(pool, 'bookings', 'deadhead_return_km', 'DECIMAL(10, 2) NOT NULL DEFAULT 0.00');
+      await ensureColumnExists(pool, 'bookings', 'deadhead_km', 'DECIMAL(10, 2) NOT NULL DEFAULT 0.00');
+      await ensureColumnExists(pool, 'bookings', 'deadhead_duration_hours', 'DECIMAL(10, 2) NOT NULL DEFAULT 0.00');
+      await ensureColumnExists(pool, 'bookings', 'deadhead_charge', 'DECIMAL(10, 2) NOT NULL DEFAULT 0.00');
+
       // Helpful query indexes for dashboard & availability checks
       await ensureIndexExists(pool, 'bookings', 'idx_bookings_customer_id', '`customer_id`');
       await ensureIndexExists(pool, 'bookings', 'idx_bookings_vehicle_id', '`vehicle_id`');

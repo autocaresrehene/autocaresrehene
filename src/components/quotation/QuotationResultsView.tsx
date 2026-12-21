@@ -370,6 +370,27 @@ export const QuotationResultsView: React.FC<QuotationResultsViewProps> = ({
               </>
             )}
 
+            {Number(quotation.deadheadKm || 0) > 0 && Number(quotation.deadheadCharge || 0) > 0 && (
+              <div className="flex items-start justify-between gap-4">
+                <div>
+                  <p className="font-medium text-white">
+                    {language === 'es'
+                      ? 'Desplazamiento desde parking'
+                      : language === 'fr'
+                        ? 'Mise en place depuis le parking'
+                        : 'Positioning from depot / parking'}
+                  </p>
+                  <p className="text-xs text-neutral-400">
+                    {quotation.depotAddress ? `${quotation.depotAddress} · ` : ''}
+                    {Number(quotation.deadheadKm).toFixed(1)} km
+                  </p>
+                </div>
+                <span className="font-semibold text-white">
+                  {formatEur(quotation.deadheadCharge)}
+                </span>
+              </div>
+            )}
+
             {quotation.wheelchairCount > 0 && quotation.wheelchairSurcharge > 0 && (
               <div className="flex items-start justify-between gap-4">
                 <div>

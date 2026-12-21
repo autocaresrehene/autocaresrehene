@@ -278,6 +278,9 @@ export const BookingEngine: React.FC<BookingEngineProps> = ({
           outboundDistanceKm: tripType === 'valencia_tour' ? 0 : computedRoute?.outboundKm ?? 0,
           returnDistanceKm: tripType === 'return' ? computedRoute?.returnKm ?? 0 : 0,
           durationMinutes: tripType === 'valencia_tour' ? 0 : computedRoute?.durationMinutes ?? 0,
+          deadheadOutboundKm: tripType === 'valencia_tour' ? 0 : computedRoute?.deadheadOutboundKm ?? 0,
+          deadheadReturnKm: tripType === 'valencia_tour' ? 0 : computedRoute?.deadheadReturnKm ?? 0,
+          deadheadDurationMinutes: tripType === 'valencia_tour' ? 0 : computedRoute?.deadheadDurationMinutes ?? 0,
           language,
           customer: {
             fullName: fullName.trim(),
@@ -1066,6 +1069,7 @@ export const BookingEngine: React.FC<BookingEngineProps> = ({
                   origin={departure}
                   destination={destination}
                   stops={stops}
+                  depot={pricing}
                   onRouteComputed={(res) => {
                     setComputedRoute(res);
                     if (res) {
@@ -1551,12 +1555,28 @@ export const BookingEngine: React.FC<BookingEngineProps> = ({
                   </div>
                 ) : (
                   computedRoute && (
-                    <div className="flex justify-between gap-4">
-                      <dt className="text-neutral-400 shrink-0">{t.form.estimatedDistance}</dt>
-                      <dd className="font-mono font-semibold text-[#FF7A2E] text-right tabular-nums">
-                        {computedRoute.totalKm.toFixed(1)} km
-                      </dd>
-                    </div>
+                    <>
+                      <div className="flex justify-between gap-4">
+                        <dt className="text-neutral-400 shrink-0">{t.form.estimatedDistance}</dt>
+                        <dd className="font-semibold text-[#FF7A2E] text-right tabular-nums">
+                          {computedRoute.totalKm.toFixed(1)} km
+                        </dd>
+                      </div>
+                      {computedRoute.deadheadKm > 0 && (
+                        <div className="flex justify-between gap-4">
+                          <dt className="text-neutral-400 shrink-0">
+                            {language === 'fr'
+                              ? 'Mise en place parking'
+                              : language === 'en'
+                                ? 'Parking positioning'
+                                : 'Desplazamiento parking'}
+                          </dt>
+                          <dd className="font-semibold text-amber-300 text-right tabular-nums">
+                            +{computedRoute.deadheadKm.toFixed(1)} km
+                          </dd>
+                        </div>
+                      )}
+                    </>
                   )
                 )}
 

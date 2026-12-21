@@ -234,6 +234,14 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
     valenciaHalfDayPrice: 500,
     valenciaFullDayDurationHours: 10,
     valenciaFullDayPrice: 1000,
+    depotEnabled: true,
+    depotAddress: 'Parking - Valencia',
+    depotLat: 39.440861,
+    depotLng: -0.424505,
+    oneWayDeadheadOutbound: true,
+    oneWayDeadheadReturn: false,
+    returnDeadheadOutbound: true,
+    returnDeadheadReturn: false,
   };
 
   const maxMonthlyCount = Math.max(

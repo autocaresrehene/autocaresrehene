@@ -84,6 +84,9 @@ export interface PriceCalculationInput {
   tripType: TripType;
   outboundDistanceKm: number;
   returnDistanceKm?: number;
+  deadheadOutboundKm?: number;
+  deadheadReturnKm?: number;
+  deadheadDurationHours?: number;
   durationHours?: number;
   outboundDate: string;
   returnDate?: string | null;
@@ -111,6 +114,11 @@ export interface PriceCalculationResult {
   outboundDistanceKm: number;
   returnDistanceKm: number;
   totalDistanceKm: number;
+  deadheadOutboundKm: number;
+  deadheadReturnKm: number;
+  deadheadKm: number;
+  deadheadDurationHours: number;
+  deadheadCharge: number;
   durationHours: number;
   idleDays: number;
   pricingMode: VehiclePricingMode;
@@ -247,6 +255,11 @@ export function calculateQuotationPrice(
       | 'outboundDistanceKm'
       | 'returnDistanceKm'
       | 'totalDistanceKm'
+      | 'deadheadOutboundKm'
+      | 'deadheadReturnKm'
+      | 'deadheadKm'
+      | 'deadheadDurationHours'
+      | 'deadheadCharge'
       | 'durationHours'
       | 'idleDays'
       | 'pricingMode'
@@ -264,7 +277,12 @@ export function calculateQuotationPrice(
 
     const extraSuitcaseCharge = roundCurrency(scCount * extraSuitcaseFee);
     const preMarginSubtotal = roundCurrency(
-      basePrice + downtimeCharge + wheelchairSurcharge + extraSuitcaseCharge + tollsAndParking
+      basePrice +
+        extra.deadheadCharge +
+        downtimeCharge +
+        wheelchairSurcharge +
+        extraSuitcaseCharge +
+        tollsAndParking
     );
     const marginAmount =
       marginPercent > 0 ? roundCurrency(preMarginSubtotal * (marginPercent / 100)) : 0;
@@ -306,6 +324,11 @@ export function calculateQuotationPrice(
       outboundDistanceKm: 0,
       returnDistanceKm: 0,
       totalDistanceKm: 0,
+      deadheadOutboundKm: 0,
+      deadheadReturnKm: 0,
+      deadheadKm: 0,
+      deadheadDurationHours: 0,
+      deadheadCharge: 0,
       durationHours: tourDurationHours,
       idleDays: 0,
       pricingMode: 'per_km',
@@ -360,23 +383,44 @@ export function calculateQuotationPrice(
       : 0;
 
   let basePrice = 0;
+  let deadheadCharge = 0;
   let usedRatePerKm = effectiveKmRate;
   let usedHourlyRate = 0;
   let usedMixedKmRate = 0;
 
+  const deadheadOutboundKm = roundDistance(input.deadheadOutboundKm || 0);
+  const deadheadReturnKm = roundDistance(input.deadheadReturnKm || 0);
+  const deadheadKm = roundDistance(deadheadOutboundKm + deadheadReturnKm);
+  const deadheadDurationHours =
+    input.deadheadDurationHours !== undefined &&
+    input.deadheadDurationHours !== null &&
+    Number(input.deadheadDurationHours) > 0
+      ? roundCurrency(Number(input.deadheadDurationHours))
+      : deadheadKm > 0
+        ? roundCurrency(deadheadKm / 75)
+        : 0;
+
   if (pricingMode === 'per_hour' && effectiveHourlyRate > 0) {
     basePrice = roundCurrency(durationHours * effectiveHourlyRate);
+    deadheadCharge = deadheadDurationHours > 0 ? roundCurrency(deadheadDurationHours * effectiveHourlyRate) : 0;
     usedRatePerKm = 0;
     usedHourlyRate = effectiveHourlyRate;
   } else if (pricingMode === 'mixed' && (effectiveMixedHourlyRate > 0 || effectiveMixedKmRate > 0)) {
     basePrice = roundCurrency(
       durationHours * effectiveMixedHourlyRate + totalDistanceKm * effectiveMixedKmRate
     );
+    deadheadCharge =
+      deadheadKm > 0 || deadheadDurationHours > 0
+        ? roundCurrency(
+            deadheadDurationHours * effectiveMixedHourlyRate + deadheadKm * effectiveMixedKmRate
+          )
+        : 0;
     usedRatePerKm = 0;
     usedHourlyRate = effectiveMixedHourlyRate;
     usedMixedKmRate = effectiveMixedKmRate;
   } else {
     basePrice = roundCurrency(totalDistanceKm * effectiveKmRate);
+    deadheadCharge = deadheadKm > 0 ? roundCurrency(deadheadKm * effectiveKmRate) : 0;
     usedRatePerKm = effectiveKmRate;
   }
 
@@ -405,6 +449,11 @@ export function calculateQuotationPrice(
     outboundDistanceKm: outboundKm,
     returnDistanceKm: returnKm,
     totalDistanceKm,
+    deadheadOutboundKm,
+    deadheadReturnKm,
+    deadheadKm,
+    deadheadDurationHours,
+    deadheadCharge,
     durationHours,
     idleDays,
     pricingMode:

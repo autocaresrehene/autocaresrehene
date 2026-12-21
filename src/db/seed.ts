@@ -176,6 +176,14 @@ export function ensureDatabaseBootstrapped(): Promise<void> {
           valenciaHalfDayPrice: '500.00',
           valenciaFullDayDurationHours: 10,
           valenciaFullDayPrice: '1000.00',
+          depotEnabled: true,
+          depotAddress: 'Parking - Valencia',
+          depotLat: '39.4408610',
+          depotLng: '-0.4245050',
+          oneWayDeadheadOutbound: true,
+          oneWayDeadheadReturn: false,
+          returnDeadheadOutbound: true,
+          returnDeadheadReturn: false,
         });
       }
 

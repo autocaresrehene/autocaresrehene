@@ -108,6 +108,15 @@ var pricingSettings = mysqlTable("pricing_settings", {
   valenciaHalfDayPrice: decimal("valencia_half_day_price", { precision: 10, scale: 2 }).notNull().default("500.00"),
   valenciaFullDayDurationHours: int("valencia_full_day_duration_hours").notNull().default(10),
   valenciaFullDayPrice: decimal("valencia_full_day_price", { precision: 10, scale: 2 }).notNull().default("1000.00"),
+  // Bus Parking / Depot positioning (deadhead) configuration
+  depotEnabled: boolean("depot_enabled").notNull().default(true),
+  depotAddress: varchar("depot_address", { length: 500 }).notNull().default("Parking - Valencia"),
+  depotLat: decimal("depot_lat", { precision: 10, scale: 7 }).default("39.4408610"),
+  depotLng: decimal("depot_lng", { precision: 10, scale: 7 }).default("-0.4245050"),
+  oneWayDeadheadOutbound: boolean("one_way_deadhead_outbound").notNull().default(true),
+  oneWayDeadheadReturn: boolean("one_way_deadhead_return").notNull().default(false),
+  returnDeadheadOutbound: boolean("return_deadhead_outbound").notNull().default(true),
+  returnDeadheadReturn: boolean("return_deadhead_return").notNull().default(false),
   updatedAt: timestamp("updated_at").defaultNow().onUpdateNow().notNull()
 });
 var bookings = mysqlTable("bookings", {
@@ -132,6 +141,12 @@ var bookings = mysqlTable("bookings", {
   outboundDistanceKm: decimal("outbound_distance_km", { precision: 10, scale: 2 }).notNull().default("0.00"),
   returnDistanceKm: decimal("return_distance_km", { precision: 10, scale: 2 }).notNull().default("0.00"),
   totalDistanceKm: decimal("total_distance_km", { precision: 10, scale: 2 }).notNull().default("0.00"),
+  depotAddress: varchar("depot_address", { length: 500 }),
+  deadheadOutboundKm: decimal("deadhead_outbound_km", { precision: 10, scale: 2 }).notNull().default("0.00"),
+  deadheadReturnKm: decimal("deadhead_return_km", { precision: 10, scale: 2 }).notNull().default("0.00"),
+  deadheadKm: decimal("deadhead_km", { precision: 10, scale: 2 }).notNull().default("0.00"),
+  deadheadDurationHours: decimal("deadhead_duration_hours", { precision: 10, scale: 2 }).notNull().default("0.00"),
+  deadheadCharge: decimal("deadhead_charge", { precision: 10, scale: 2 }).notNull().default("0.00"),
   durationHours: decimal("duration_hours", { precision: 10, scale: 2 }).notNull().default("0.00"),
   idleDays: int("idle_days").notNull().default(0),
   pricingMode: varchar("pricing_mode", { length: 20 }).notNull().default("per_km"),
@@ -476,6 +491,20 @@ function ensureMysqlSchemaReady() {
       await ensureColumnExists(pool, "bookings", "subtotal_ex_vat", "DECIMAL(10, 2) NOT NULL DEFAULT 0.00");
       await ensureColumnExists(pool, "bookings", "vat_percent", "DECIMAL(5, 2) NOT NULL DEFAULT 0.00");
       await ensureColumnExists(pool, "bookings", "vat_amount", "DECIMAL(10, 2) NOT NULL DEFAULT 0.00");
+      await ensureColumnExists(pool, "pricing_settings", "depot_enabled", "BOOLEAN NOT NULL DEFAULT TRUE");
+      await ensureColumnExists(pool, "pricing_settings", "depot_address", "VARCHAR(500) NOT NULL DEFAULT 'Parking - Valencia'");
+      await ensureColumnExists(pool, "pricing_settings", "depot_lat", "DECIMAL(10, 7) DEFAULT 39.4408610");
+      await ensureColumnExists(pool, "pricing_settings", "depot_lng", "DECIMAL(10, 7) DEFAULT -0.4245050");
+      await ensureColumnExists(pool, "pricing_settings", "one_way_deadhead_outbound", "BOOLEAN NOT NULL DEFAULT TRUE");
+      await ensureColumnExists(pool, "pricing_settings", "one_way_deadhead_return", "BOOLEAN NOT NULL DEFAULT FALSE");
+      await ensureColumnExists(pool, "pricing_settings", "return_deadhead_outbound", "BOOLEAN NOT NULL DEFAULT TRUE");
+      await ensureColumnExists(pool, "pricing_settings", "return_deadhead_return", "BOOLEAN NOT NULL DEFAULT FALSE");
+      await ensureColumnExists(pool, "bookings", "depot_address", "VARCHAR(500) DEFAULT NULL");
+      await ensureColumnExists(pool, "bookings", "deadhead_outbound_km", "DECIMAL(10, 2) NOT NULL DEFAULT 0.00");
+      await ensureColumnExists(pool, "bookings", "deadhead_return_km", "DECIMAL(10, 2) NOT NULL DEFAULT 0.00");
+      await ensureColumnExists(pool, "bookings", "deadhead_km", "DECIMAL(10, 2) NOT NULL DEFAULT 0.00");
+      await ensureColumnExists(pool, "bookings", "deadhead_duration_hours", "DECIMAL(10, 2) NOT NULL DEFAULT 0.00");
+      await ensureColumnExists(pool, "bookings", "deadhead_charge", "DECIMAL(10, 2) NOT NULL DEFAULT 0.00");
       await ensureIndexExists(pool, "bookings", "idx_bookings_customer_id", "`customer_id`");
       await ensureIndexExists(pool, "bookings", "idx_bookings_vehicle_id", "`vehicle_id`");
       await ensureIndexExists(pool, "bookings", "idx_bookings_status_created", "`status`, `created_at`");
@@ -707,7 +736,15 @@ function ensureDatabaseBootstrapped() {
           valenciaHalfDayDurationHours: 5,
           valenciaHalfDayPrice: "500.00",
           valenciaFullDayDurationHours: 10,
-          valenciaFullDayPrice: "1000.00"
+          valenciaFullDayPrice: "1000.00",
+          depotEnabled: true,
+          depotAddress: "Parking - Valencia",
+          depotLat: "39.4408610",
+          depotLng: "-0.4245050",
+          oneWayDeadheadOutbound: true,
+          oneWayDeadheadReturn: false,
+          returnDeadheadOutbound: true,
+          returnDeadheadReturn: false
         });
       }
       const [{ value: vehicleCount }] = await db.select({ value: count() }).from(vehicles2);
@@ -888,6 +925,7 @@ var PDF_LABELS = {
     returnTransport: "Base Coach Transportation (Outbound + Return)",
     mixedTimeComponent: "Mixed Rate \u2014 Time Component",
     mixedDistComponent: "Mixed Rate \u2014 Distance Component",
+    deadheadLine: "Positioning from Parking / Depot",
     downtimeCharge: "Bus Downtime / Vehicle Idle Charge",
     valenciaHalfDay: "Valencia City Tour \u2014 Half-Day Package",
     valenciaFullDay: "Valencia City Tour \u2014 Full-Day Package",
@@ -957,6 +995,7 @@ var PDF_LABELS = {
     returnTransport: "Transport en Autocar Priv\xE9 (Aller + Retour)",
     mixedTimeComponent: "Tarif Mixte \u2014 Part Horaire",
     mixedDistComponent: "Tarif Mixte \u2014 Part Kilom\xE9trique",
+    deadheadLine: "Mise en place depuis le Parking",
     downtimeCharge: "Frais d\u2019Immobilisation du V\xE9hicule",
     valenciaHalfDay: "Visite de Valence \u2014 Forfait Demi-Journ\xE9e",
     valenciaFullDay: "Visite de Valence \u2014 Forfait Journ\xE9e Compl\xE8te",
@@ -1026,6 +1065,7 @@ var PDF_LABELS = {
     returnTransport: "Transporte Privado en Autocar (Ida + Vuelta)",
     mixedTimeComponent: "Tarifa Mixta \u2014 Componente Hora",
     mixedDistComponent: "Tarifa Mixta \u2014 Componente Distancia",
+    deadheadLine: "Desplazamiento desde Parking",
     downtimeCharge: "Cargo por Inactividad / Estancia del Bus",
     valenciaHalfDay: "Tour por Valencia \u2014 Paquete Medio D\xEDa",
     valenciaFullDay: "Tour por Valencia \u2014 Paquete D\xEDa Completo",
@@ -1265,6 +1305,15 @@ async function generateQuotationPdfBuffer(snapshot) {
         amount: snapshot.basePrice
       });
     }
+    if (Number(snapshot.deadheadKm || 0) > 0 && Number(snapshot.deadheadCharge || 0) > 0) {
+      const dhRate = snapshot.pricingMode === "per_hour" && snapshot.hourlyRate > 0 ? `${fmtEur(snapshot.hourlyRate)}/h` : snapshot.pricingMode === "mixed" ? L.fixedUnit : `${fmtEur(snapshot.ratePerKm)}/${L.kmUnit}`;
+      lineItems.push({
+        desc: L.deadheadLine,
+        qty: `${Number(snapshot.deadheadKm).toFixed(1)} ${L.kmUnit}`,
+        rate: dhRate,
+        amount: Number(snapshot.deadheadCharge)
+      });
+    }
     if (snapshot.tripType === "return" && (snapshot.downtimeCharge > 0 || snapshot.idleDays > 0)) {
       const dtDetail = snapshot.idleDays > 0 ? `${snapshot.idleDays} ${L.idleDaysSuffix}` : L.fixedUnit;
       lineItems.push({
@@ -1400,149 +1449,6 @@ async function generateQuotationPdfBuffer(snapshot) {
 
 // src/server/emailService.ts
 import nodemailer from "nodemailer";
-function normalizeLanguage2(raw) {
-  const code = String(raw ?? "es").trim().toLowerCase().slice(0, 2);
-  if (code === "en") return "en";
-  if (code === "fr") return "fr";
-  return "es";
-}
-var SUBJECTS = {
-  en: (ref) => `AUTOCARES REHENE \u2014 Bus Rental Quotation ${ref}`,
-  fr: (ref) => `AUTOCARES REHENE \u2014 Devis de Location d'Autocar ${ref}`,
-  es: (ref) => `AUTOCARES REHENE \u2014 Presupuesto de Alquiler de Autocar ${ref}`
-};
-function buildEmailBody(lang, snapshot, routeLine) {
-  const scheduleLines = lang === "fr" ? [
-    `Aller : ${snapshot.outboundDate} \xE0 ${snapshot.outboundTime}`,
-    ...snapshot.returnDate ? [`Retour : ${snapshot.returnDate}${snapshot.returnTime ? ` \xE0 ${snapshot.returnTime}` : ""}`] : []
-  ] : lang === "es" ? [
-    `Salida: ${snapshot.outboundDate} a las ${snapshot.outboundTime}`,
-    ...snapshot.returnDate ? [`Regreso: ${snapshot.returnDate}${snapshot.returnTime ? ` a las ${snapshot.returnTime}` : ""}`] : []
-  ] : [
-    `Outbound: ${snapshot.outboundDate} at ${snapshot.outboundTime}`,
-    ...snapshot.returnDate ? [`Return: ${snapshot.returnDate}${snapshot.returnTime ? ` at ${snapshot.returnTime}` : ""}`] : []
-  ];
-  if (lang === "fr") {
-    return [
-      `Bonjour ${snapshot.customer.fullName},`,
-      "",
-      `Veuillez trouver ci-joint votre devis officiel de location d'autocar (${snapshot.reference}) de AUTOCARES REHENE.`,
-      "",
-      `Client : ${snapshot.customer.fullName}${snapshot.customer.companyName ? ` (${snapshot.customer.companyName})` : ""}`,
-      `Email : ${snapshot.customer.email}`,
-      `T\xE9l\xE9phone : ${snapshot.customer.phone}`,
-      `Itin\xE9raire : ${routeLine}`,
-      ...scheduleLines,
-      `Passagers : ${snapshot.passengers} | Bagages : ${snapshot.luggageCount}`,
-      `Autocar : ${snapshot.vehicleName} (${snapshot.vehicleSeats} places)`,
-      `Montant total : EUR ${Number(snapshot.totalAmount).toFixed(2)}`,
-      ...snapshot.comments ? [`Remarques : ${snapshot.comments}`] : [],
-      "",
-      "Pour confirmer ou discuter de votre r\xE9servation, r\xE9pondez \xE0 cet email ou contactez-nous sur WhatsApp : +34 692 38 01 85.",
-      "",
-      "AUTOCARES REHENE"
-    ].join("\n");
-  }
-  if (lang === "es") {
-    return [
-      `Hola ${snapshot.customer.fullName},`,
-      "",
-      `Adjuntamos su presupuesto oficial de alquiler de autocar (${snapshot.reference}) de AUTOCARES REHENE.`,
-      "",
-      `Cliente: ${snapshot.customer.fullName}${snapshot.customer.companyName ? ` (${snapshot.customer.companyName})` : ""}`,
-      `Email: ${snapshot.customer.email}`,
-      `Tel\xE9fono: ${snapshot.customer.phone}`,
-      `Itinerario: ${routeLine}`,
-      ...scheduleLines,
-      `Pasajeros: ${snapshot.passengers} | Equipaje: ${snapshot.luggageCount}`,
-      `Autocar: ${snapshot.vehicleName} (${snapshot.vehicleSeats} plazas)`,
-      `Importe total: EUR ${Number(snapshot.totalAmount).toFixed(2)}`,
-      ...snapshot.comments ? [`Observaciones: ${snapshot.comments}`] : [],
-      "",
-      "Para confirmar o comentar su reserva, responda a este correo o escr\xEDbanos por WhatsApp: +34 692 38 01 85.",
-      "",
-      "AUTOCARES REHENE"
-    ].join("\n");
-  }
-  return [
-    `Hello ${snapshot.customer.fullName},`,
-    "",
-    `Please find attached your official bus rental quotation (${snapshot.reference}) from AUTOCARES REHENE.`,
-    "",
-    `Customer: ${snapshot.customer.fullName}${snapshot.customer.companyName ? ` (${snapshot.customer.companyName})` : ""}`,
-    `Customer Email: ${snapshot.customer.email}`,
-    `Customer Phone: ${snapshot.customer.phone}`,
-    `Route: ${routeLine}`,
-    ...scheduleLines,
-    `Passengers: ${snapshot.passengers} | Luggage: ${snapshot.luggageCount}`,
-    `Coach: ${snapshot.vehicleName} (${snapshot.vehicleSeats} seats)`,
-    `Total Quotation: EUR ${Number(snapshot.totalAmount).toFixed(2)}`,
-    ...snapshot.comments ? [`Comments: ${snapshot.comments}`] : [],
-    "",
-    "To confirm or discuss your booking, reply to this email or contact us on WhatsApp: +34 692 38 01 85.",
-    "",
-    "AUTOCARES REHENE"
-  ].join("\n");
-}
-function sanitizeRefForFilename(ref) {
-  return ref.replace(/[^A-Za-z0-9_-]/g, "") || "quotation";
-}
-async function sendQuotationEmail(recipientEmail, snapshot, pdfBuffer, options) {
-  const host = process.env["SMTP_HOST"]?.trim();
-  const user = process.env["SMTP_USER"]?.trim();
-  const pass = process.env["SMTP_PASS"];
-  const port = Number(process.env["SMTP_PORT"] || 587);
-  const secure = process.env["SMTP_SECURE"] === "true";
-  const from = process.env["SMTP_FROM"]?.trim() || "AUTOCARES REHENE <info@autocaresrehene.com>";
-  const normalizedRecipient = recipientEmail.trim().toLowerCase();
-  const rawOwnerCopy = options?.ownerCopyEmail?.trim().toLowerCase() || null;
-  const ccRecipient = rawOwnerCopy && rawOwnerCopy !== normalizedRecipient ? rawOwnerCopy : void 0;
-  const lang = normalizeLanguage2(snapshot.language);
-  const subject = SUBJECTS[lang](snapshot.reference);
-  if (!host || !user || !pass) {
-    return {
-      status: "queued_no_smtp",
-      ownerCopyEmail: rawOwnerCopy,
-      errorMessage: "SMTP_HOST, SMTP_USER, and SMTP_PASS environment variables are not configured yet."
-    };
-  }
-  try {
-    const transporter = nodemailer.createTransport({
-      host,
-      port,
-      secure,
-      auth: { user, pass },
-      connectionTimeout: 1e4,
-      greetingTimeout: 1e4,
-      socketTimeout: 15e3
-    });
-    const routeLine = snapshot.destination && snapshot.destination.trim() ? `${snapshot.departureLocation} -> ${snapshot.destination}` : snapshot.departureLocation;
-    const safeFileRef = sanitizeRefForFilename(snapshot.reference);
-    await transporter.sendMail({
-      from,
-      to: normalizedRecipient,
-      cc: ccRecipient,
-      replyTo: rawOwnerCopy || void 0,
-      subject,
-      text: buildEmailBody(lang, snapshot, routeLine),
-      attachments: [
-        {
-          filename: `AUTOCARES-REHENE-Quotation-${safeFileRef}.pdf`,
-          content: pdfBuffer,
-          contentType: "application/pdf"
-        }
-      ]
-    });
-    return { status: "sent", ownerCopyEmail: rawOwnerCopy };
-  } catch (err) {
-    console.error("SMTP email send failed:", err);
-    return {
-      status: "failed",
-      ownerCopyEmail: rawOwnerCopy,
-      errorMessage: err instanceof Error ? err.message : "SMTP delivery failed"
-    };
-  }
-}
 
 // src/utils/pricing.ts
 function roundCurrency(value) {
@@ -1589,7 +1495,7 @@ function calculateQuotationPrice(input) {
     const wheelchairSurcharge = wcCount > 0 && wcPercent > 0 ? roundCurrency(wcTarget * (wcPercent / 100)) : 0;
     const extraSuitcaseCharge = roundCurrency(scCount * extraSuitcaseFee);
     const preMarginSubtotal = roundCurrency(
-      basePrice2 + downtimeCharge2 + wheelchairSurcharge + extraSuitcaseCharge + tollsAndParking
+      basePrice2 + extra.deadheadCharge + downtimeCharge2 + wheelchairSurcharge + extraSuitcaseCharge + tollsAndParking
     );
     const marginAmount = marginPercent > 0 ? roundCurrency(preMarginSubtotal * (marginPercent / 100)) : 0;
     const subtotalExVat = roundCurrency(preMarginSubtotal + marginAmount);
@@ -1624,6 +1530,11 @@ function calculateQuotationPrice(input) {
       outboundDistanceKm: 0,
       returnDistanceKm: 0,
       totalDistanceKm: 0,
+      deadheadOutboundKm: 0,
+      deadheadReturnKm: 0,
+      deadheadKm: 0,
+      deadheadDurationHours: 0,
+      deadheadCharge: 0,
       durationHours: tourDurationHours,
       idleDays: 0,
       pricingMode: "per_km",
@@ -1645,22 +1556,32 @@ function calculateQuotationPrice(input) {
   const effectiveMixedHourlyRate = vehicle?.mixedHourlyRate !== void 0 && vehicle?.mixedHourlyRate !== null && Number(vehicle.mixedHourlyRate) > 0 ? roundRate(Number(vehicle.mixedHourlyRate)) : effectiveHourlyRate;
   const effectiveMixedKmRate = vehicle?.mixedKmRate !== void 0 && vehicle?.mixedKmRate !== null && Number(vehicle.mixedKmRate) >= 0 ? roundRate(Number(vehicle.mixedKmRate)) : 0;
   let basePrice = 0;
+  let deadheadCharge = 0;
   let usedRatePerKm = effectiveKmRate;
   let usedHourlyRate = 0;
   let usedMixedKmRate = 0;
+  const deadheadOutboundKm = roundDistance(input.deadheadOutboundKm || 0);
+  const deadheadReturnKm = roundDistance(input.deadheadReturnKm || 0);
+  const deadheadKm = roundDistance(deadheadOutboundKm + deadheadReturnKm);
+  const deadheadDurationHours = input.deadheadDurationHours !== void 0 && input.deadheadDurationHours !== null && Number(input.deadheadDurationHours) > 0 ? roundCurrency(Number(input.deadheadDurationHours)) : deadheadKm > 0 ? roundCurrency(deadheadKm / 75) : 0;
   if (pricingMode === "per_hour" && effectiveHourlyRate > 0) {
     basePrice = roundCurrency(durationHours * effectiveHourlyRate);
+    deadheadCharge = deadheadDurationHours > 0 ? roundCurrency(deadheadDurationHours * effectiveHourlyRate) : 0;
     usedRatePerKm = 0;
     usedHourlyRate = effectiveHourlyRate;
   } else if (pricingMode === "mixed" && (effectiveMixedHourlyRate > 0 || effectiveMixedKmRate > 0)) {
     basePrice = roundCurrency(
       durationHours * effectiveMixedHourlyRate + totalDistanceKm * effectiveMixedKmRate
     );
+    deadheadCharge = deadheadKm > 0 || deadheadDurationHours > 0 ? roundCurrency(
+      deadheadDurationHours * effectiveMixedHourlyRate + deadheadKm * effectiveMixedKmRate
+    ) : 0;
     usedRatePerKm = 0;
     usedHourlyRate = effectiveMixedHourlyRate;
     usedMixedKmRate = effectiveMixedKmRate;
   } else {
     basePrice = roundCurrency(totalDistanceKm * effectiveKmRate);
+    deadheadCharge = deadheadKm > 0 ? roundCurrency(deadheadKm * effectiveKmRate) : 0;
     usedRatePerKm = effectiveKmRate;
   }
   let idleDays = 0;
@@ -1678,6 +1599,11 @@ function calculateQuotationPrice(input) {
     outboundDistanceKm: outboundKm,
     returnDistanceKm: returnKm,
     totalDistanceKm,
+    deadheadOutboundKm,
+    deadheadReturnKm,
+    deadheadKm,
+    deadheadDurationHours,
+    deadheadCharge,
     durationHours,
     idleDays,
     pricingMode: pricingMode === "per_hour" && effectiveHourlyRate > 0 ? "per_hour" : pricingMode === "mixed" && (effectiveMixedHourlyRate > 0 || effectiveMixedKmRate > 0) ? "mixed" : "per_km",
@@ -1714,6 +1640,451 @@ function generateQuotationReference(date = /* @__PURE__ */ new Date()) {
     }
   }
   return `AR-${year}${month}${day}-${suffix}`;
+}
+function buildWhatsAppUrl(params) {
+  const phone = "34692380185";
+  const lang = params.language === "en" || params.language === "fr" ? params.language : "es";
+  let message = params.customMessage;
+  if (!message) {
+    if (params.reference) {
+      const parts = lang === "en" ? [`Hello AUTOCARES REHENE, I have generated quotation ${params.reference}. I would like to discuss my bus rental booking.`] : lang === "fr" ? [`Bonjour AUTOCARES REHENE, j'ai g\xE9n\xE9r\xE9 le devis ${params.reference}. Je souhaite discuter de ma r\xE9servation d'autocar.`] : [`Hola AUTOCARES REHENE, he generado el presupuesto ${params.reference}. Me gustar\xEDa consultar mi reserva de autocar.`];
+      if (params.departure && params.destination) {
+        parts.push(
+          lang === "en" ? `Route: ${params.departure} -> ${params.destination}` : lang === "fr" ? `Itin\xE9raire : ${params.departure} -> ${params.destination}` : `Ruta: ${params.departure} -> ${params.destination}`
+        );
+      } else if (params.departure) {
+        parts.push(
+          lang === "en" ? `Location: ${params.departure}` : lang === "fr" ? `Lieu : ${params.departure}` : `Salida: ${params.departure}`
+        );
+      }
+      if (params.date) {
+        parts.push(
+          lang === "en" ? `Date: ${params.date}` : lang === "fr" ? `Date : ${params.date}` : `Fecha: ${params.date}`
+        );
+      }
+      if (params.passengers) {
+        parts.push(
+          lang === "en" ? `Passengers: ${params.passengers}` : lang === "fr" ? `Passagers : ${params.passengers}` : `Pasajeros: ${params.passengers}`
+        );
+      }
+      message = parts.join("\n");
+    } else {
+      message = lang === "en" ? "Hello AUTOCARES REHENE, I would like to enquire about renting a bus or coach." : lang === "fr" ? "Bonjour AUTOCARES REHENE, je souhaite obtenir un devis pour la location d'un autocar." : "Hola AUTOCARES REHENE, me gustar\xEDa pedir informaci\xF3n para alquilar un autocar.";
+    }
+  }
+  return `https://wa.me/${phone}?text=${encodeURIComponent(message)}`;
+}
+
+// src/server/emailService.ts
+function normalizeLanguage2(raw) {
+  const code = String(raw ?? "es").trim().toLowerCase().slice(0, 2);
+  if (code === "en") return "en";
+  if (code === "fr") return "fr";
+  return "es";
+}
+function escapeHtml(value) {
+  return String(value ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+}
+function fmtEur2(n) {
+  return `\u20AC${Number(n || 0).toLocaleString("en-IE", {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2
+  })}`;
+}
+function formatDateDDMMYYYY2(dateStr) {
+  if (!dateStr) return "";
+  const parts = dateStr.split("-");
+  if (parts.length === 3) {
+    const [year, month, day] = parts;
+    return `${day}-${month}-${year}`;
+  }
+  return dateStr;
+}
+function sanitizeRefForFilename(ref) {
+  return ref.replace(/[^A-Za-z0-9_-]/g, "") || "quotation";
+}
+var EMAIL_COPY = {
+  es: {
+    subject: (ref) => `AUTOCARES REHENE \u2014 Presupuesto de Alquiler de Autocar ${ref}`,
+    filePrefix: "AUTOCARES-REHENE-Presupuesto",
+    badge: "PRESUPUESTO OFICIAL",
+    greeting: (name) => `Hola ${name},`,
+    intro: (ref) => `Adjuntamos su presupuesto oficial de alquiler de autocar (<strong>${escapeHtml(ref)}</strong>) de AUTOCARES REHENE en formato PDF.`,
+    customerHeading: "Datos del cliente",
+    nameLabel: "Cliente",
+    emailLabel: "Correo electr\xF3nico",
+    phoneLabel: "Tel\xE9fono",
+    tripHeading: "Detalles del viaje",
+    routeLabel: "Itinerario",
+    outboundLabel: "Salida",
+    returnLabel: "Regreso",
+    atWord: "a las",
+    coachLabel: "Autocar",
+    seatsUnit: "plazas",
+    passengersLabel: "Pasajeros",
+    luggageLabel: "Equipaje",
+    commentsLabel: "Observaciones",
+    deadheadLabel: (km) => `Desplazamiento desde parking (${km} km)`,
+    wheelchairLabel: (pct, count3) => `Recargo silla de ruedas (+${pct}% fijo \xB7 ${count3} usuario(s))`,
+    extraSuitcaseLabel: (count3) => `Maletas extra (${count3})`,
+    tollsLabel: "Peajes y aparcamiento",
+    subtotalExVatLabel: "Subtotal (sin IVA)",
+    vatLabel: (pct) => `IVA (${pct}%)`,
+    totalLabel: "Importe total",
+    vatIncludedNote: "IVA incluido \xB7 Sujeto a disponibilidad de flota",
+    ctaHeading: "\xBFDesea confirmar o ajustar su reserva? Responda a este correo o cont\xE1ctenos por WhatsApp:",
+    ctaButton: "Contactar por WhatsApp",
+    validityNote: "Validez del presupuesto: 14 d\xEDas desde la fecha de emisi\xF3n.",
+    footerContact: "AUTOCARES REHENE \xB7 WhatsApp / Tel: +34 692 38 01 85 \xB7 info@autocaresrehene.com"
+  },
+  en: {
+    subject: (ref) => `AUTOCARES REHENE \u2014 Bus Rental Quotation ${ref}`,
+    filePrefix: "AUTOCARES-REHENE-Quotation",
+    badge: "OFFICIAL QUOTATION",
+    greeting: (name) => `Hello ${name},`,
+    intro: (ref) => `Please find attached your official bus rental quotation (<strong>${escapeHtml(ref)}</strong>) from AUTOCARES REHENE in PDF format.`,
+    customerHeading: "Customer details",
+    nameLabel: "Customer",
+    emailLabel: "Email",
+    phoneLabel: "Phone",
+    tripHeading: "Journey details",
+    routeLabel: "Route",
+    outboundLabel: "Outbound",
+    returnLabel: "Return",
+    atWord: "at",
+    coachLabel: "Coach",
+    seatsUnit: "seats",
+    passengersLabel: "Passengers",
+    luggageLabel: "Luggage",
+    commentsLabel: "Notes",
+    deadheadLabel: (km) => `Positioning from parking (${km} km)`,
+    wheelchairLabel: (pct, count3) => `Wheelchair access (+${pct}% flat \xB7 ${count3} user(s))`,
+    extraSuitcaseLabel: (count3) => `Extra suitcases (${count3})`,
+    tollsLabel: "Tolls & parking",
+    subtotalExVatLabel: "Subtotal (excl. VAT)",
+    vatLabel: (pct) => `VAT (${pct}%)`,
+    totalLabel: "Total amount",
+    vatIncludedNote: "VAT included \xB7 Subject to fleet availability",
+    ctaHeading: "To confirm or adjust your booking, reply to this email or message us on WhatsApp:",
+    ctaButton: "Chat on WhatsApp",
+    validityNote: "Quotation validity: 14 days from issue date.",
+    footerContact: "AUTOCARES REHENE \xB7 WhatsApp / Tel: +34 692 38 01 85 \xB7 info@autocaresrehene.com"
+  },
+  fr: {
+    subject: (ref) => `AUTOCARES REHENE \u2014 Devis de Location d'Autocar ${ref}`,
+    filePrefix: "AUTOCARES-REHENE-Devis",
+    badge: "DEVIS OFFICIEL",
+    greeting: (name) => `Bonjour ${name},`,
+    intro: (ref) => `Veuillez trouver ci-joint votre devis officiel de location d'autocar (<strong>${escapeHtml(ref)}</strong>) de AUTOCARES REHENE au format PDF.`,
+    customerHeading: "Coordonn\xE9es client",
+    nameLabel: "Client",
+    emailLabel: "Email",
+    phoneLabel: "T\xE9l\xE9phone",
+    tripHeading: "D\xE9tails du trajet",
+    routeLabel: "Itin\xE9raire",
+    outboundLabel: "Aller",
+    returnLabel: "Retour",
+    atWord: "\xE0",
+    coachLabel: "Autocar",
+    seatsUnit: "places",
+    passengersLabel: "Passagers",
+    luggageLabel: "Bagages",
+    commentsLabel: "Remarques",
+    deadheadLabel: (km) => `Mise en place depuis le parking (${km} km)`,
+    wheelchairLabel: (pct, count3) => `Suppl\xE9ment fauteuil roulant (+${pct}% forfait \xB7 ${count3} pers.)`,
+    extraSuitcaseLabel: (count3) => `Bagages suppl\xE9mentaires (${count3})`,
+    tollsLabel: "P\xE9ages et stationnement",
+    subtotalExVatLabel: "Sous-total (HT)",
+    vatLabel: (pct) => `TVA (${pct}%)`,
+    totalLabel: "Montant total",
+    vatIncludedNote: "TVA incluse \xB7 Sous r\xE9serve de disponibilit\xE9",
+    ctaHeading: "Pour confirmer ou modifier votre r\xE9servation, r\xE9pondez \xE0 cet email ou contactez-nous sur WhatsApp :",
+    ctaButton: "Contacter sur WhatsApp",
+    validityNote: "Validit\xE9 du devis : 14 jours \xE0 compter de la date d\u2019\xE9mission.",
+    footerContact: "AUTOCARES REHENE \xB7 WhatsApp / T\xE9l : +34 692 38 01 85 \xB7 info@autocaresrehene.com"
+  }
+};
+function buildEmailText(lang, snapshot, routeLine) {
+  const C = EMAIL_COPY[lang];
+  const scheduleLines = [
+    `${C.outboundLabel}: ${formatDateDDMMYYYY2(snapshot.outboundDate)} ${C.atWord} ${snapshot.outboundTime}`,
+    ...snapshot.returnDate ? [`${C.returnLabel}: ${formatDateDDMMYYYY2(snapshot.returnDate)}${snapshot.returnTime ? ` ${C.atWord} ${snapshot.returnTime}` : ""}`] : []
+  ];
+  const introPlain = lang === "fr" ? `Veuillez trouver ci-joint votre devis officiel de location d'autocar (${snapshot.reference}) de AUTOCARES REHENE.` : lang === "en" ? `Please find attached your official bus rental quotation (${snapshot.reference}) from AUTOCARES REHENE.` : `Adjuntamos su presupuesto oficial de alquiler de autocar (${snapshot.reference}) de AUTOCARES REHENE.`;
+  return [
+    C.greeting(snapshot.customer.fullName),
+    "",
+    introPlain,
+    "",
+    `${C.nameLabel}: ${snapshot.customer.fullName}${snapshot.customer.companyName ? ` (${snapshot.customer.companyName})` : ""}`,
+    `${C.emailLabel}: ${snapshot.customer.email}`,
+    `${C.phoneLabel}: ${snapshot.customer.phone}`,
+    `${C.routeLabel}: ${routeLine}`,
+    ...scheduleLines,
+    `${C.passengersLabel}: ${snapshot.passengers} | ${C.luggageLabel}: ${snapshot.luggageCount}`,
+    `${C.coachLabel}: ${snapshot.vehicleName} (${snapshot.vehicleSeats} ${C.seatsUnit})`,
+    ...Number(snapshot.deadheadKm || 0) > 0 && Number(snapshot.deadheadCharge || 0) > 0 ? [`${C.deadheadLabel(Number(snapshot.deadheadKm).toFixed(1))}: ${fmtEur2(snapshot.deadheadCharge)}`] : [],
+    ...Number(snapshot.wheelchairCount || 0) > 0 && Number(snapshot.wheelchairSurcharge || 0) > 0 ? [`${C.wheelchairLabel(Number(snapshot.wheelchairSurchargePercent ?? 30), Number(snapshot.wheelchairCount))}: ${fmtEur2(snapshot.wheelchairSurcharge)}`] : [],
+    ...Number(snapshot.extraSuitcaseCount || 0) > 0 && Number(snapshot.extraSuitcaseCharge || 0) > 0 ? [`${C.extraSuitcaseLabel(Number(snapshot.extraSuitcaseCount))}: ${fmtEur2(snapshot.extraSuitcaseCharge)}`] : [],
+    ...Number(snapshot.tollsAndParking || 0) > 0 ? [`${C.tollsLabel}: ${fmtEur2(snapshot.tollsAndParking)}`] : [],
+    ...Number(snapshot.vatPercent || 0) > 0 ? [
+      `${C.subtotalExVatLabel}: ${fmtEur2(snapshot.subtotalExVat)}`,
+      `${C.vatLabel(Number(snapshot.vatPercent))}: ${fmtEur2(snapshot.vatAmount)}`
+    ] : [],
+    `${C.totalLabel}: ${fmtEur2(snapshot.totalAmount)}`,
+    ...snapshot.comments ? [`${C.commentsLabel}: ${snapshot.comments}`] : [],
+    "",
+    C.validityNote,
+    C.ctaHeading,
+    "+34 692 38 01 85",
+    "",
+    "AUTOCARES REHENE"
+  ].join("\n");
+}
+function buildQuotationEmailHtml(lang, snapshot, routeLine) {
+  const C = EMAIL_COPY[lang];
+  const fontStack = `'Poppins', -apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif`;
+  const waUrl = buildWhatsAppUrl({
+    reference: snapshot.reference,
+    departure: snapshot.departureLocation,
+    destination: snapshot.destination,
+    date: snapshot.outboundDate,
+    passengers: snapshot.passengers,
+    language: lang
+  });
+  const detailRow = (label, value) => `
+    <tr>
+      <td style="padding:7px 0;font-family:${fontStack};font-size:13px;color:#6B7280;vertical-align:top;width:38%;">${escapeHtml(label)}</td>
+      <td style="padding:7px 0;font-family:${fontStack};font-size:13px;font-weight:500;color:#111827;vertical-align:top;text-align:right;">${value}</td>
+    </tr>
+  `;
+  const extraLines = [];
+  if (Number(snapshot.deadheadKm || 0) > 0 && Number(snapshot.deadheadCharge || 0) > 0) {
+    extraLines.push(
+      detailRow(
+        C.deadheadLabel(Number(snapshot.deadheadKm).toFixed(1)),
+        escapeHtml(fmtEur2(snapshot.deadheadCharge))
+      )
+    );
+  }
+  if (Number(snapshot.wheelchairCount || 0) > 0 && Number(snapshot.wheelchairSurcharge || 0) > 0) {
+    extraLines.push(
+      detailRow(
+        C.wheelchairLabel(Number(snapshot.wheelchairSurchargePercent ?? 30), Number(snapshot.wheelchairCount)),
+        escapeHtml(fmtEur2(snapshot.wheelchairSurcharge))
+      )
+    );
+  }
+  if (Number(snapshot.extraSuitcaseCount || 0) > 0 && Number(snapshot.extraSuitcaseCharge || 0) > 0) {
+    extraLines.push(
+      detailRow(
+        C.extraSuitcaseLabel(Number(snapshot.extraSuitcaseCount)),
+        escapeHtml(fmtEur2(snapshot.extraSuitcaseCharge))
+      )
+    );
+  }
+  if (Number(snapshot.tollsAndParking || 0) > 0) {
+    extraLines.push(detailRow(C.tollsLabel, escapeHtml(fmtEur2(snapshot.tollsAndParking))));
+  }
+  if (Number(snapshot.vatPercent || 0) > 0) {
+    extraLines.push(detailRow(C.subtotalExVatLabel, escapeHtml(fmtEur2(snapshot.subtotalExVat))));
+    extraLines.push(detailRow(C.vatLabel(Number(snapshot.vatPercent)), escapeHtml(fmtEur2(snapshot.vatAmount))));
+  }
+  return `<!doctype html>
+<html lang="${lang}">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>${escapeHtml(C.subject(snapshot.reference))}</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700;800&display=swap');
+    body, table, td, p, a, span, h1, h2, h3 {
+      font-family: ${fontStack} !important;
+    }
+  </style>
+</head>
+<body style="margin:0;padding:0;background-color:#F4F5F7;font-family:${fontStack};color:#111827;">
+  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="background-color:#F4F5F7;padding:28px 14px;">
+    <tr>
+      <td align="center">
+        <table role="presentation" width="600" cellspacing="0" cellpadding="0" border="0" style="max-width:600px;width:100%;background-color:#FFFFFF;border-radius:16px;overflow:hidden;border:1px solid #E5E7EB;font-family:${fontStack};">
+          <tr>
+            <td style="height:5px;background-color:#FF5C00;font-size:0;line-height:0;">&nbsp;</td>
+          </tr>
+          <tr>
+            <td style="background-color:#0D0D0F;padding:26px 28px;">
+              <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0">
+                <tr>
+                  <td style="font-family:${fontStack};font-size:20px;font-weight:800;letter-spacing:0.5px;color:#FFFFFF;">
+                    AUTOCARES <span style="color:#FF5C00;">REHENE</span>
+                  </td>
+                  <td align="right" style="font-family:${fontStack};font-size:11px;font-weight:700;letter-spacing:1px;color:#FF8A47;">
+                    ${escapeHtml(C.badge)}
+                  </td>
+                </tr>
+                <tr>
+                  <td colspan="2" style="padding-top:8px;font-family:${fontStack};font-size:13px;font-weight:600;color:#D1D5DB;">
+                    ${escapeHtml(snapshot.reference)}
+                  </td>
+                </tr>
+              </table>
+            </td>
+          </tr>
+
+          <tr>
+            <td style="padding:28px 28px 12px 28px;font-family:${fontStack};">
+              <p style="margin:0 0 12px 0;font-family:${fontStack};font-size:16px;font-weight:700;color:#0D0D0F;">
+                ${escapeHtml(C.greeting(snapshot.customer.fullName))}
+              </p>
+              <p style="margin:0 0 22px 0;font-family:${fontStack};font-size:14px;line-height:1.6;color:#374151;">
+                ${C.intro(snapshot.reference)}
+              </p>
+
+              <!-- Customer Box -->
+              <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="background-color:#F8F9FB;border:1px solid #E5E7EB;border-radius:12px;margin-bottom:16px;">
+                <tr>
+                  <td style="padding:16px 18px;">
+                    <p style="margin:0 0 8px 0;font-family:${fontStack};font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.8px;color:#FF5C00;">
+                      ${escapeHtml(C.customerHeading)}
+                    </p>
+                    <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0">
+                      ${detailRow(C.nameLabel, escapeHtml(snapshot.customer.fullName) + (snapshot.customer.companyName ? ` (${escapeHtml(snapshot.customer.companyName)})` : ""))}
+                      ${detailRow(C.emailLabel, escapeHtml(snapshot.customer.email))}
+                      ${detailRow(C.phoneLabel, escapeHtml(snapshot.customer.phone))}
+                    </table>
+                  </td>
+                </tr>
+              </table>
+
+              <!-- Trip Box -->
+              <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="background-color:#F8F9FB;border:1px solid #E5E7EB;border-radius:12px;margin-bottom:18px;">
+                <tr>
+                  <td style="padding:16px 18px;">
+                    <p style="margin:0 0 8px 0;font-family:${fontStack};font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.8px;color:#FF5C00;">
+                      ${escapeHtml(C.tripHeading)}
+                    </p>
+                    <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0">
+                      ${detailRow(C.routeLabel, escapeHtml(routeLine))}
+                      ${detailRow(C.outboundLabel, escapeHtml(`${formatDateDDMMYYYY2(snapshot.outboundDate)} ${C.atWord} ${snapshot.outboundTime}`))}
+                      ${snapshot.returnDate ? detailRow(C.returnLabel, escapeHtml(`${formatDateDDMMYYYY2(snapshot.returnDate)}${snapshot.returnTime ? ` ${C.atWord} ${snapshot.returnTime}` : ""}`)) : ""}
+                      ${detailRow(C.coachLabel, escapeHtml(`${snapshot.vehicleName} (${snapshot.vehicleSeats} ${C.seatsUnit})`))}
+                      ${detailRow(`${C.passengersLabel} / ${C.luggageLabel}`, escapeHtml(`${snapshot.passengers} / ${snapshot.luggageCount}`))}
+                      ${snapshot.comments ? detailRow(C.commentsLabel, escapeHtml(snapshot.comments)) : ""}
+                      ${extraLines.join("")}
+                    </table>
+                  </td>
+                </tr>
+              </table>
+
+              <!-- Total Highlight Bar -->
+              <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="background-color:#0D0D0F;border-radius:12px;margin-bottom:22px;">
+                <tr>
+                  <td style="padding:16px 20px;font-family:${fontStack};">
+                    <div style="font-size:12px;font-weight:600;color:#FFFFFF;text-transform:uppercase;letter-spacing:0.5px;">
+                      ${escapeHtml(C.totalLabel)}
+                    </div>
+                    <div style="font-size:11px;color:#9CA3AF;margin-top:2px;">
+                      ${escapeHtml(C.vatIncludedNote)}
+                    </div>
+                  </td>
+                  <td align="right" style="padding:16px 20px;font-family:${fontStack};font-size:22px;font-weight:800;color:#FF6B1A;white-space:nowrap;">
+                    ${escapeHtml(fmtEur2(snapshot.totalAmount))}
+                  </td>
+                </tr>
+              </table>
+
+              <!-- CTA -->
+              <p style="margin:0 0 14px 0;font-family:${fontStack};font-size:13px;line-height:1.55;color:#4B5563;text-align:center;">
+                ${escapeHtml(C.ctaHeading)}
+              </p>
+              <table role="presentation" cellspacing="0" cellpadding="0" border="0" align="center" style="margin:0 auto 18px auto;">
+                <tr>
+                  <td align="center" style="border-radius:10px;background-color:#25D366;">
+                    <a href="${escapeHtml(waUrl)}" target="_blank" style="display:inline-block;padding:12px 24px;font-family:${fontStack};font-size:14px;font-weight:700;color:#FFFFFF;text-decoration:none;border-radius:10px;">
+                      ${escapeHtml(C.ctaButton)}
+                    </a>
+                  </td>
+                </tr>
+              </table>
+
+              <p style="margin:0 0 10px 0;font-family:${fontStack};font-size:11px;color:#6B7280;text-align:center;">
+                ${escapeHtml(C.validityNote)}
+              </p>
+            </td>
+          </tr>
+
+          <tr>
+            <td style="padding:16px 24px;background-color:#F8F9FB;border-top:1px solid #E5E7EB;text-align:center;font-family:${fontStack};font-size:11px;font-weight:500;color:#4B5563;">
+              ${escapeHtml(C.footerContact)}
+            </td>
+          </tr>
+        </table>
+      </td>
+    </tr>
+  </table>
+</body>
+</html>`;
+}
+async function sendQuotationEmail(recipientEmail, snapshot, pdfBuffer, options) {
+  const host = process.env["SMTP_HOST"]?.trim();
+  const user = process.env["SMTP_USER"]?.trim();
+  const pass = process.env["SMTP_PASS"];
+  const port = Number(process.env["SMTP_PORT"] || 587);
+  const secure = process.env["SMTP_SECURE"] === "true";
+  const from = process.env["SMTP_FROM"]?.trim() || "AUTOCARES REHENE <info@autocaresrehene.com>";
+  const normalizedRecipient = recipientEmail.trim().toLowerCase();
+  const rawOwnerCopy = options?.ownerCopyEmail?.trim().toLowerCase() || null;
+  const ccRecipient = rawOwnerCopy && rawOwnerCopy !== normalizedRecipient ? rawOwnerCopy : void 0;
+  const lang = normalizeLanguage2(snapshot.language);
+  const copy = EMAIL_COPY[lang];
+  const subject = copy.subject(snapshot.reference);
+  if (!host || !user || !pass) {
+    return {
+      status: "queued_no_smtp",
+      ownerCopyEmail: rawOwnerCopy,
+      errorMessage: "SMTP_HOST, SMTP_USER, and SMTP_PASS environment variables are not configured yet."
+    };
+  }
+  try {
+    const transporter = nodemailer.createTransport({
+      host,
+      port,
+      secure,
+      auth: { user, pass },
+      connectionTimeout: 1e4,
+      greetingTimeout: 1e4,
+      socketTimeout: 15e3
+    });
+    const routeLine = snapshot.destination && snapshot.destination.trim() ? `${snapshot.departureLocation} -> ${snapshot.destination}` : snapshot.departureLocation;
+    const safeFileRef = sanitizeRefForFilename(snapshot.reference);
+    await transporter.sendMail({
+      from,
+      to: normalizedRecipient,
+      cc: ccRecipient,
+      replyTo: rawOwnerCopy || void 0,
+      subject,
+      text: buildEmailText(lang, snapshot, routeLine),
+      html: buildQuotationEmailHtml(lang, snapshot, routeLine),
+      attachments: [
+        {
+          filename: `${copy.filePrefix}-${safeFileRef}.pdf`,
+          content: pdfBuffer,
+          contentType: "application/pdf"
+        }
+      ]
+    });
+    return { status: "sent", ownerCopyEmail: rawOwnerCopy };
+  } catch (err) {
+    console.error("SMTP email send failed:", err);
+    return {
+      status: "failed",
+      ownerCopyEmail: rawOwnerCopy,
+      errorMessage: err instanceof Error ? err.message : "SMTP delivery failed"
+    };
+  }
 }
 
 // src/utils/seo.ts
@@ -1892,7 +2263,15 @@ function mapPricing(row) {
     valenciaHalfDayDurationHours: row.valenciaHalfDayDurationHours,
     valenciaHalfDayPrice: Number(row.valenciaHalfDayPrice),
     valenciaFullDayDurationHours: row.valenciaFullDayDurationHours,
-    valenciaFullDayPrice: Number(row.valenciaFullDayPrice)
+    valenciaFullDayPrice: Number(row.valenciaFullDayPrice),
+    depotEnabled: row.depotEnabled !== void 0 && row.depotEnabled !== null ? Boolean(row.depotEnabled) : true,
+    depotAddress: row.depotAddress || "Parking - Valencia",
+    depotLat: row.depotLat !== null && row.depotLat !== void 0 ? Number(row.depotLat) : 39.440861,
+    depotLng: row.depotLng !== null && row.depotLng !== void 0 ? Number(row.depotLng) : -0.424505,
+    oneWayDeadheadOutbound: row.oneWayDeadheadOutbound !== void 0 && row.oneWayDeadheadOutbound !== null ? Boolean(row.oneWayDeadheadOutbound) : true,
+    oneWayDeadheadReturn: Boolean(row.oneWayDeadheadReturn),
+    returnDeadheadOutbound: row.returnDeadheadOutbound !== void 0 && row.returnDeadheadOutbound !== null ? Boolean(row.returnDeadheadOutbound) : true,
+    returnDeadheadReturn: Boolean(row.returnDeadheadReturn)
   };
 }
 function safeToIsoString(val) {
@@ -1927,6 +2306,12 @@ function mapBookingRow(b, customer, vehicle, logs) {
     outboundDistanceKm: Number(b.outboundDistanceKm),
     returnDistanceKm: Number(b.returnDistanceKm),
     totalDistanceKm: Number(b.totalDistanceKm),
+    depotAddress: b.depotAddress ?? null,
+    deadheadOutboundKm: Number(b.deadheadOutboundKm || 0),
+    deadheadReturnKm: Number(b.deadheadReturnKm || 0),
+    deadheadKm: Number(b.deadheadKm || 0),
+    deadheadDurationHours: Number(b.deadheadDurationHours || 0),
+    deadheadCharge: Number(b.deadheadCharge || 0),
     durationHours: Number(b.durationHours || 0),
     idleDays: b.idleDays,
     pricingMode: b.pricingMode === "mixed" || b.pricingMode === "per_hour" ? b.pricingMode : "per_km",
@@ -2019,6 +2404,12 @@ function buildSnapshotFromEntities(b, customer, vehicle, pricing) {
     outboundDistanceKm: Number(b.outboundDistanceKm),
     returnDistanceKm: Number(b.returnDistanceKm),
     totalDistanceKm: Number(b.totalDistanceKm),
+    depotAddress: b.depotAddress ?? null,
+    deadheadOutboundKm: Number(b.deadheadOutboundKm || 0),
+    deadheadReturnKm: Number(b.deadheadReturnKm || 0),
+    deadheadKm: Number(b.deadheadKm || 0),
+    deadheadDurationHours: Number(b.deadheadDurationHours || 0),
+    deadheadCharge: Number(b.deadheadCharge || 0),
     durationHours: Number(b.durationHours || 0),
     idleDays: b.idleDays,
     pricingMode,
@@ -2077,6 +2468,12 @@ function normalizeQuotationSnapshot(s) {
     outboundDistanceKm: Number(s?.outboundDistanceKm || 0),
     returnDistanceKm: Number(s?.returnDistanceKm || 0),
     totalDistanceKm: Number(s?.totalDistanceKm || 0),
+    depotAddress: s?.depotAddress || null,
+    deadheadOutboundKm: Number(s?.deadheadOutboundKm || 0),
+    deadheadReturnKm: Number(s?.deadheadReturnKm || 0),
+    deadheadKm: Number(s?.deadheadKm || 0),
+    deadheadDurationHours: Number(s?.deadheadDurationHours || 0),
+    deadheadCharge: Number(s?.deadheadCharge || 0),
     durationHours: Number(s?.durationHours || 0),
     idleDays: Number(s?.idleDays || 0),
     pricingMode: s?.pricingMode === "mixed" || s?.pricingMode === "per_hour" ? s.pricingMode : "per_km",
@@ -2137,7 +2534,15 @@ async function resolveQuotationSnapshotAndStatus(ref) {
       valenciaHalfDayDurationHours: 5,
       valenciaHalfDayPrice: 500,
       valenciaFullDayDurationHours: 10,
-      valenciaFullDayPrice: 1e3
+      valenciaFullDayPrice: 1e3,
+      depotEnabled: true,
+      depotAddress: "Parking - Valencia",
+      depotLat: 39.440861,
+      depotLng: -0.424505,
+      oneWayDeadheadOutbound: true,
+      oneWayDeadheadReturn: false,
+      returnDeadheadOutbound: true,
+      returnDeadheadReturn: false
     };
     const rawSnap = buildSnapshotFromEntities(
       booking,
@@ -2178,6 +2583,9 @@ var createBookingSchema = z.object({
   outboundDistanceKm: z.number().min(0).max(2e4).default(0),
   returnDistanceKm: z.number().min(0).max(2e4).optional(),
   durationMinutes: z.number().min(0).max(2e4).optional(),
+  deadheadOutboundKm: z.number().min(0).max(1e4).default(0),
+  deadheadReturnKm: z.number().min(0).max(1e4).default(0),
+  deadheadDurationMinutes: z.number().min(0).max(2e4).optional(),
   routePolyline: z.string().max(1e5).nullable().optional(),
   language: z.enum(["en", "fr", "es"]).default("es"),
   customer: z.object({
@@ -2196,7 +2604,15 @@ var pricingUpdateSchema = z.object({
   valenciaHalfDayDurationHours: z.number().int().min(1).max(24),
   valenciaHalfDayPrice: z.number().min(1).max(5e4),
   valenciaFullDayDurationHours: z.number().int().min(1).max(24),
-  valenciaFullDayPrice: z.number().min(1).max(5e4)
+  valenciaFullDayPrice: z.number().min(1).max(5e4),
+  depotEnabled: z.boolean().default(true),
+  depotAddress: z.string().trim().min(2).max(500).default("Parking - Valencia"),
+  depotLat: z.number().min(-90).max(90).nullable().optional(),
+  depotLng: z.number().min(-180).max(180).nullable().optional(),
+  oneWayDeadheadOutbound: z.boolean().default(true),
+  oneWayDeadheadReturn: z.boolean().default(false),
+  returnDeadheadOutbound: z.boolean().default(true),
+  returnDeadheadReturn: z.boolean().default(false)
 });
 var safeAssetUrlSchema = z.string().trim().min(1).max(500).refine(isSafeAssetUrl, { message: "Image URL must be a valid relative path or https URL." });
 var vehicleUpsertSchema = z.object({
@@ -2418,13 +2834,26 @@ async function startServer() {
         valenciaHalfDayDurationHours: 5,
         valenciaHalfDayPrice: 500,
         valenciaFullDayDurationHours: 10,
-        valenciaFullDayPrice: 1e3
+        valenciaFullDayPrice: 1e3,
+        depotEnabled: true,
+        depotAddress: "Parking - Valencia",
+        depotLat: 39.440861,
+        depotLng: -0.424505,
+        oneWayDeadheadOutbound: true,
+        oneWayDeadheadReturn: false,
+        returnDeadheadOutbound: true,
+        returnDeadheadReturn: false
       };
       const mappedVehicle = mapVehicle(vehicle);
+      const calcDeadheadOut = pricing.depotEnabled && (data.tripType === "return" ? pricing.returnDeadheadOutbound : pricing.oneWayDeadheadOutbound) ? data.deadheadOutboundKm : 0;
+      const calcDeadheadRet = pricing.depotEnabled && (data.tripType === "return" ? pricing.returnDeadheadReturn : pricing.oneWayDeadheadReturn) ? data.deadheadReturnKm : 0;
       const calc = calculateQuotationPrice({
         tripType: data.tripType,
         outboundDistanceKm: data.outboundDistanceKm,
         returnDistanceKm: data.tripType === "return" ? data.returnDistanceKm ?? data.outboundDistanceKm : 0,
+        deadheadOutboundKm: calcDeadheadOut,
+        deadheadReturnKm: calcDeadheadRet,
+        deadheadDurationHours: (calcDeadheadOut > 0 || calcDeadheadRet > 0) && data.deadheadDurationMinutes && data.deadheadDurationMinutes > 0 ? data.deadheadDurationMinutes / 60 : void 0,
         durationHours: data.durationMinutes && data.durationMinutes > 0 ? data.durationMinutes / 60 : void 0,
         outboundDate: data.outboundDate,
         returnDate: data.tripType === "return" ? data.returnDate : null,
@@ -2483,6 +2912,12 @@ async function startServer() {
           outboundDistanceKm: calc.outboundDistanceKm.toFixed(2),
           returnDistanceKm: calc.returnDistanceKm.toFixed(2),
           totalDistanceKm: calc.totalDistanceKm.toFixed(2),
+          depotAddress: calc.deadheadKm > 0 ? pricing.depotAddress : null,
+          deadheadOutboundKm: calc.deadheadOutboundKm.toFixed(2),
+          deadheadReturnKm: calc.deadheadReturnKm.toFixed(2),
+          deadheadKm: calc.deadheadKm.toFixed(2),
+          deadheadDurationHours: calc.deadheadDurationHours.toFixed(2),
+          deadheadCharge: calc.deadheadCharge.toFixed(2),
           durationHours: calc.durationHours.toFixed(2),
           idleDays: calc.idleDays,
           pricingMode: calc.pricingMode,
@@ -2952,6 +3387,9 @@ async function startServer() {
         tripType: existing.tripType,
         outboundDistanceKm: nextOutboundKm,
         returnDistanceKm: nextReturnKm,
+        deadheadOutboundKm: Number(existing.deadheadOutboundKm || 0),
+        deadheadReturnKm: Number(existing.deadheadReturnKm || 0),
+        deadheadDurationHours: Number(existing.deadheadDurationHours || 0) > 0 ? Number(existing.deadheadDurationHours) : void 0,
         durationHours: Number(existing.durationHours || 0) > 0 ? Number(existing.durationHours) : void 0,
         outboundDate: nextOutboundDate,
         returnDate: nextReturnDate,
@@ -2979,6 +3417,12 @@ async function startServer() {
         outboundDistanceKm: calc.outboundDistanceKm.toFixed(2),
         returnDistanceKm: calc.returnDistanceKm.toFixed(2),
         totalDistanceKm: calc.totalDistanceKm.toFixed(2),
+        depotAddress: calc.deadheadKm > 0 ? pricing.depotAddress : null,
+        deadheadOutboundKm: calc.deadheadOutboundKm.toFixed(2),
+        deadheadReturnKm: calc.deadheadReturnKm.toFixed(2),
+        deadheadKm: calc.deadheadKm.toFixed(2),
+        deadheadDurationHours: calc.deadheadDurationHours.toFixed(2),
+        deadheadCharge: calc.deadheadCharge.toFixed(2),
         durationHours: calc.durationHours.toFixed(2),
         idleDays: calc.idleDays,
         pricingMode: calc.pricingMode,
@@ -3072,7 +3516,15 @@ async function startServer() {
           valenciaHalfDayDurationHours: d.valenciaHalfDayDurationHours,
           valenciaHalfDayPrice: d.valenciaHalfDayPrice.toFixed(2),
           valenciaFullDayDurationHours: d.valenciaFullDayDurationHours,
-          valenciaFullDayPrice: d.valenciaFullDayPrice.toFixed(2)
+          valenciaFullDayPrice: d.valenciaFullDayPrice.toFixed(2),
+          depotEnabled: d.depotEnabled,
+          depotAddress: d.depotAddress,
+          depotLat: d.depotLat !== void 0 && d.depotLat !== null ? d.depotLat.toFixed(7) : null,
+          depotLng: d.depotLng !== void 0 && d.depotLng !== null ? d.depotLng.toFixed(7) : null,
+          oneWayDeadheadOutbound: d.oneWayDeadheadOutbound,
+          oneWayDeadheadReturn: d.oneWayDeadheadReturn,
+          returnDeadheadOutbound: d.returnDeadheadOutbound,
+          returnDeadheadReturn: d.returnDeadheadReturn
         });
         const [created] = await db.select().from(pricingSettings2).where(eq3(pricingSettings2.id, Number(insertRes.insertId))).limit(1);
         res.json({ pricing: mapPricing(created) });
@@ -3087,6 +3539,14 @@ async function startServer() {
         valenciaHalfDayPrice: d.valenciaHalfDayPrice.toFixed(2),
         valenciaFullDayDurationHours: d.valenciaFullDayDurationHours,
         valenciaFullDayPrice: d.valenciaFullDayPrice.toFixed(2),
+        depotEnabled: d.depotEnabled,
+        depotAddress: d.depotAddress,
+        depotLat: d.depotLat !== void 0 && d.depotLat !== null ? d.depotLat.toFixed(7) : null,
+        depotLng: d.depotLng !== void 0 && d.depotLng !== null ? d.depotLng.toFixed(7) : null,
+        oneWayDeadheadOutbound: d.oneWayDeadheadOutbound,
+        oneWayDeadheadReturn: d.oneWayDeadheadReturn,
+        returnDeadheadOutbound: d.returnDeadheadOutbound,
+        returnDeadheadReturn: d.returnDeadheadReturn,
         updatedAt: /* @__PURE__ */ new Date()
       }).where(eq3(pricingSettings2.id, existing.id));
       const [updated] = await db.select().from(pricingSettings2).where(eq3(pricingSettings2.id, existing.id)).limit(1);

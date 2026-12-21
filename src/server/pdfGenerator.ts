@@ -56,6 +56,7 @@ interface PdfLabelSet {
   returnTransport: string;
   mixedTimeComponent: string;
   mixedDistComponent: string;
+  deadheadLine: string;
   downtimeCharge: string;
   valenciaHalfDay: string;
   valenciaFullDay: string;
@@ -115,6 +116,7 @@ const PDF_LABELS: Record<Language, PdfLabelSet> = {
     returnTransport: 'Base Coach Transportation (Outbound + Return)',
     mixedTimeComponent: 'Mixed Rate — Time Component',
     mixedDistComponent: 'Mixed Rate — Distance Component',
+    deadheadLine: 'Positioning from Parking / Depot',
     downtimeCharge: 'Bus Downtime / Vehicle Idle Charge',
     valenciaHalfDay: 'Valencia City Tour — Half-Day Package',
     valenciaFullDay: 'Valencia City Tour — Full-Day Package',
@@ -187,6 +189,7 @@ const PDF_LABELS: Record<Language, PdfLabelSet> = {
     returnTransport: 'Transport en Autocar Privé (Aller + Retour)',
     mixedTimeComponent: 'Tarif Mixte — Part Horaire',
     mixedDistComponent: 'Tarif Mixte — Part Kilométrique',
+    deadheadLine: 'Mise en place depuis le Parking',
     downtimeCharge: 'Frais d’Immobilisation du Véhicule',
     valenciaHalfDay: 'Visite de Valence — Forfait Demi-Journée',
     valenciaFullDay: 'Visite de Valence — Forfait Journée Complète',
@@ -259,6 +262,7 @@ const PDF_LABELS: Record<Language, PdfLabelSet> = {
     returnTransport: 'Transporte Privado en Autocar (Ida + Vuelta)',
     mixedTimeComponent: 'Tarifa Mixta — Componente Hora',
     mixedDistComponent: 'Tarifa Mixta — Componente Distancia',
+    deadheadLine: 'Desplazamiento desde Parking',
     downtimeCharge: 'Cargo por Inactividad / Estancia del Bus',
     valenciaHalfDay: 'Tour por Valencia — Paquete Medio Día',
     valenciaFullDay: 'Tour por Valencia — Paquete Día Completo',
@@ -593,6 +597,21 @@ export async function generateQuotationPdfBuffer(
         qty: `${snapshot.totalDistanceKm.toFixed(1)} ${L.kmUnit}`,
         rate: `${fmtEur(snapshot.ratePerKm)}/${L.kmUnit}`,
         amount: snapshot.basePrice,
+      });
+    }
+
+    if (Number(snapshot.deadheadKm || 0) > 0 && Number(snapshot.deadheadCharge || 0) > 0) {
+      const dhRate =
+        snapshot.pricingMode === 'per_hour' && snapshot.hourlyRate > 0
+          ? `${fmtEur(snapshot.hourlyRate)}/h`
+          : snapshot.pricingMode === 'mixed'
+            ? L.fixedUnit
+            : `${fmtEur(snapshot.ratePerKm)}/${L.kmUnit}`;
+      lineItems.push({
+        desc: L.deadheadLine,
+        qty: `${Number(snapshot.deadheadKm).toFixed(1)} ${L.kmUnit}`,
+        rate: dhRate,
+        amount: Number(snapshot.deadheadCharge),
       });
     }
 

@@ -219,6 +219,20 @@ function mapPricing(row: PricingSettingsRow): PricingSettings {
     valenciaHalfDayPrice: Number(row.valenciaHalfDayPrice),
     valenciaFullDayDurationHours: row.valenciaFullDayDurationHours,
     valenciaFullDayPrice: Number(row.valenciaFullDayPrice),
+    depotEnabled: row.depotEnabled !== undefined && row.depotEnabled !== null ? Boolean(row.depotEnabled) : true,
+    depotAddress: row.depotAddress || 'Parking - Valencia',
+    depotLat: row.depotLat !== null && row.depotLat !== undefined ? Number(row.depotLat) : 39.440861,
+    depotLng: row.depotLng !== null && row.depotLng !== undefined ? Number(row.depotLng) : -0.424505,
+    oneWayDeadheadOutbound:
+      row.oneWayDeadheadOutbound !== undefined && row.oneWayDeadheadOutbound !== null
+        ? Boolean(row.oneWayDeadheadOutbound)
+        : true,
+    oneWayDeadheadReturn: Boolean(row.oneWayDeadheadReturn),
+    returnDeadheadOutbound:
+      row.returnDeadheadOutbound !== undefined && row.returnDeadheadOutbound !== null
+        ? Boolean(row.returnDeadheadOutbound)
+        : true,
+    returnDeadheadReturn: Boolean(row.returnDeadheadReturn),
   };
 }
 
@@ -259,6 +273,12 @@ function mapBookingRow(
     outboundDistanceKm: Number(b.outboundDistanceKm),
     returnDistanceKm: Number(b.returnDistanceKm),
     totalDistanceKm: Number(b.totalDistanceKm),
+    depotAddress: b.depotAddress ?? null,
+    deadheadOutboundKm: Number(b.deadheadOutboundKm || 0),
+    deadheadReturnKm: Number(b.deadheadReturnKm || 0),
+    deadheadKm: Number(b.deadheadKm || 0),
+    deadheadDurationHours: Number(b.deadheadDurationHours || 0),
+    deadheadCharge: Number(b.deadheadCharge || 0),
     durationHours: Number(b.durationHours || 0),
     idleDays: b.idleDays,
     pricingMode: (b.pricingMode === 'mixed' || b.pricingMode === 'per_hour' ? b.pricingMode : 'per_km') as VehiclePricingMode,
@@ -374,6 +394,12 @@ function buildSnapshotFromEntities(
     outboundDistanceKm: Number(b.outboundDistanceKm),
     returnDistanceKm: Number(b.returnDistanceKm),
     totalDistanceKm: Number(b.totalDistanceKm),
+    depotAddress: b.depotAddress ?? null,
+    deadheadOutboundKm: Number(b.deadheadOutboundKm || 0),
+    deadheadReturnKm: Number(b.deadheadReturnKm || 0),
+    deadheadKm: Number(b.deadheadKm || 0),
+    deadheadDurationHours: Number(b.deadheadDurationHours || 0),
+    deadheadCharge: Number(b.deadheadCharge || 0),
     durationHours: Number(b.durationHours || 0),
     idleDays: b.idleDays,
     pricingMode,
@@ -433,6 +459,12 @@ function normalizeQuotationSnapshot(s: any): QuotationSnapshot {
     outboundDistanceKm: Number(s?.outboundDistanceKm || 0),
     returnDistanceKm: Number(s?.returnDistanceKm || 0),
     totalDistanceKm: Number(s?.totalDistanceKm || 0),
+    depotAddress: s?.depotAddress || null,
+    deadheadOutboundKm: Number(s?.deadheadOutboundKm || 0),
+    deadheadReturnKm: Number(s?.deadheadReturnKm || 0),
+    deadheadKm: Number(s?.deadheadKm || 0),
+    deadheadDurationHours: Number(s?.deadheadDurationHours || 0),
+    deadheadCharge: Number(s?.deadheadCharge || 0),
     durationHours: Number(s?.durationHours || 0),
     idleDays: Number(s?.idleDays || 0),
     pricingMode: s?.pricingMode === 'mixed' || s?.pricingMode === 'per_hour' ? s.pricingMode : 'per_km',
@@ -522,6 +554,14 @@ async function resolveQuotationSnapshotAndStatus(ref: string): Promise<{ snapsho
           valenciaHalfDayPrice: 500.0,
           valenciaFullDayDurationHours: 10,
           valenciaFullDayPrice: 1000.0,
+          depotEnabled: true,
+          depotAddress: 'Parking - Valencia',
+          depotLat: 39.440861,
+          depotLng: -0.424505,
+          oneWayDeadheadOutbound: true,
+          oneWayDeadheadReturn: false,
+          returnDeadheadOutbound: true,
+          returnDeadheadReturn: false,
         };
 
     const rawSnap = buildSnapshotFromEntities(
@@ -570,6 +610,9 @@ const createBookingSchema = z.object({
   outboundDistanceKm: z.number().min(0).max(20000).default(0),
   returnDistanceKm: z.number().min(0).max(20000).optional(),
   durationMinutes: z.number().min(0).max(20000).optional(),
+  deadheadOutboundKm: z.number().min(0).max(10000).default(0),
+  deadheadReturnKm: z.number().min(0).max(10000).default(0),
+  deadheadDurationMinutes: z.number().min(0).max(20000).optional(),
   routePolyline: z.string().max(100000).nullable().optional(),
   language: z.enum(['en', 'fr', 'es']).default('es'),
   customer: z.object({
@@ -590,6 +633,14 @@ const pricingUpdateSchema = z.object({
   valenciaHalfDayPrice: z.number().min(1).max(50000),
   valenciaFullDayDurationHours: z.number().int().min(1).max(24),
   valenciaFullDayPrice: z.number().min(1).max(50000),
+  depotEnabled: z.boolean().default(true),
+  depotAddress: z.string().trim().min(2).max(500).default('Parking - Valencia'),
+  depotLat: z.number().min(-90).max(90).nullable().optional(),
+  depotLng: z.number().min(-180).max(180).nullable().optional(),
+  oneWayDeadheadOutbound: z.boolean().default(true),
+  oneWayDeadheadReturn: z.boolean().default(false),
+  returnDeadheadOutbound: z.boolean().default(true),
+  returnDeadheadReturn: z.boolean().default(false),
 });
 
 const safeAssetUrlSchema = z
@@ -879,9 +930,27 @@ async function startServer() {
             valenciaHalfDayPrice: 500.00,
             valenciaFullDayDurationHours: 10,
             valenciaFullDayPrice: 1000.00,
+            depotEnabled: true,
+            depotAddress: 'Parking - Valencia',
+            depotLat: 39.440861,
+            depotLng: -0.424505,
+            oneWayDeadheadOutbound: true,
+            oneWayDeadheadReturn: false,
+            returnDeadheadOutbound: true,
+            returnDeadheadReturn: false,
           };
 
       const mappedVehicle = mapVehicle(vehicle);
+      const calcDeadheadOut =
+        pricing.depotEnabled &&
+        (data.tripType === 'return' ? pricing.returnDeadheadOutbound : pricing.oneWayDeadheadOutbound)
+          ? data.deadheadOutboundKm
+          : 0;
+      const calcDeadheadRet =
+        pricing.depotEnabled &&
+        (data.tripType === 'return' ? pricing.returnDeadheadReturn : pricing.oneWayDeadheadReturn)
+          ? data.deadheadReturnKm
+          : 0;
       const calc = calculateQuotationPrice({
         tripType: data.tripType,
         outboundDistanceKm: data.outboundDistanceKm,
@@ -889,6 +958,14 @@ async function startServer() {
           data.tripType === 'return'
             ? data.returnDistanceKm ?? data.outboundDistanceKm
             : 0,
+        deadheadOutboundKm: calcDeadheadOut,
+        deadheadReturnKm: calcDeadheadRet,
+        deadheadDurationHours:
+          (calcDeadheadOut > 0 || calcDeadheadRet > 0) &&
+          data.deadheadDurationMinutes &&
+          data.deadheadDurationMinutes > 0
+            ? data.deadheadDurationMinutes / 60
+            : undefined,
         durationHours:
           data.durationMinutes && data.durationMinutes > 0
             ? data.durationMinutes / 60
@@ -970,6 +1047,12 @@ async function startServer() {
           outboundDistanceKm: calc.outboundDistanceKm.toFixed(2),
           returnDistanceKm: calc.returnDistanceKm.toFixed(2),
           totalDistanceKm: calc.totalDistanceKm.toFixed(2),
+          depotAddress: calc.deadheadKm > 0 ? pricing.depotAddress : null,
+          deadheadOutboundKm: calc.deadheadOutboundKm.toFixed(2),
+          deadheadReturnKm: calc.deadheadReturnKm.toFixed(2),
+          deadheadKm: calc.deadheadKm.toFixed(2),
+          deadheadDurationHours: calc.deadheadDurationHours.toFixed(2),
+          deadheadCharge: calc.deadheadCharge.toFixed(2),
           durationHours: calc.durationHours.toFixed(2),
           idleDays: calc.idleDays,
           pricingMode: calc.pricingMode,
@@ -1605,6 +1688,12 @@ async function startServer() {
         tripType: existing.tripType as TripType,
         outboundDistanceKm: nextOutboundKm,
         returnDistanceKm: nextReturnKm,
+        deadheadOutboundKm: Number(existing.deadheadOutboundKm || 0),
+        deadheadReturnKm: Number(existing.deadheadReturnKm || 0),
+        deadheadDurationHours:
+          Number(existing.deadheadDurationHours || 0) > 0
+            ? Number(existing.deadheadDurationHours)
+            : undefined,
         durationHours: Number(existing.durationHours || 0) > 0 ? Number(existing.durationHours) : undefined,
         outboundDate: nextOutboundDate,
         returnDate: nextReturnDate,
@@ -1639,6 +1728,12 @@ async function startServer() {
           outboundDistanceKm: calc.outboundDistanceKm.toFixed(2),
           returnDistanceKm: calc.returnDistanceKm.toFixed(2),
           totalDistanceKm: calc.totalDistanceKm.toFixed(2),
+          depotAddress: calc.deadheadKm > 0 ? pricing.depotAddress : null,
+          deadheadOutboundKm: calc.deadheadOutboundKm.toFixed(2),
+          deadheadReturnKm: calc.deadheadReturnKm.toFixed(2),
+          deadheadKm: calc.deadheadKm.toFixed(2),
+          deadheadDurationHours: calc.deadheadDurationHours.toFixed(2),
+          deadheadCharge: calc.deadheadCharge.toFixed(2),
           durationHours: calc.durationHours.toFixed(2),
           idleDays: calc.idleDays,
           pricingMode: calc.pricingMode,
@@ -1759,6 +1854,14 @@ async function startServer() {
           valenciaHalfDayPrice: d.valenciaHalfDayPrice.toFixed(2),
           valenciaFullDayDurationHours: d.valenciaFullDayDurationHours,
           valenciaFullDayPrice: d.valenciaFullDayPrice.toFixed(2),
+          depotEnabled: d.depotEnabled,
+          depotAddress: d.depotAddress,
+          depotLat: d.depotLat !== undefined && d.depotLat !== null ? d.depotLat.toFixed(7) : null,
+          depotLng: d.depotLng !== undefined && d.depotLng !== null ? d.depotLng.toFixed(7) : null,
+          oneWayDeadheadOutbound: d.oneWayDeadheadOutbound,
+          oneWayDeadheadReturn: d.oneWayDeadheadReturn,
+          returnDeadheadOutbound: d.returnDeadheadOutbound,
+          returnDeadheadReturn: d.returnDeadheadReturn,
         });
         const [created] = await db
           .select()
@@ -1780,6 +1883,14 @@ async function startServer() {
           valenciaHalfDayPrice: d.valenciaHalfDayPrice.toFixed(2),
           valenciaFullDayDurationHours: d.valenciaFullDayDurationHours,
           valenciaFullDayPrice: d.valenciaFullDayPrice.toFixed(2),
+          depotEnabled: d.depotEnabled,
+          depotAddress: d.depotAddress,
+          depotLat: d.depotLat !== undefined && d.depotLat !== null ? d.depotLat.toFixed(7) : null,
+          depotLng: d.depotLng !== undefined && d.depotLng !== null ? d.depotLng.toFixed(7) : null,
+          oneWayDeadheadOutbound: d.oneWayDeadheadOutbound,
+          oneWayDeadheadReturn: d.oneWayDeadheadReturn,
+          returnDeadheadOutbound: d.returnDeadheadOutbound,
+          returnDeadheadReturn: d.returnDeadheadReturn,
           updatedAt: new Date(),
         })
         .where(eq(pricingSettings.id, existing.id));
