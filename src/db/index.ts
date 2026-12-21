@@ -9,16 +9,56 @@ let dbInstance: AppDatabase | null = null;
 let schemaReadyPromise: Promise<void> | null = null;
 
 function requireMysqlConfig() {
-  const host = process.env['SQL_HOST']?.trim();
-  const user = process.env['SQL_USER']?.trim();
-  const password = process.env['SQL_PASSWORD'] ?? '';
-  const database = process.env['SQL_DB_NAME']?.trim();
-  const port = Number(process.env['SQL_PORT'] || 3306);
+  const rawHost = (
+    process.env['SQL_HOST'] ||
+    process.env['DB_HOST'] ||
+    process.env['MYSQL_HOST'] ||
+    ''
+  ).trim();
+  const user = (
+    process.env['SQL_USER'] ||
+    process.env['DB_USER'] ||
+    process.env['MYSQL_USER'] ||
+    ''
+  ).trim();
+  const password =
+    process.env['SQL_PASSWORD'] ??
+    process.env['DB_PASSWORD'] ??
+    process.env['MYSQL_PASSWORD'] ??
+    '';
+  const database = (
+    process.env['SQL_DB_NAME'] ||
+    process.env['DB_NAME'] ||
+    process.env['MYSQL_DATABASE'] ||
+    ''
+  ).trim();
+  let port = Number(
+    process.env['SQL_PORT'] ||
+      process.env['DB_PORT'] ||
+      process.env['MYSQL_PORT'] ||
+      3306
+  );
 
-  if (!host || !user || !database) {
-    throw new Error(
-      'MySQL database configuration is missing. Set SQL_HOST, SQL_USER, SQL_PASSWORD, and SQL_DB_NAME (and optionally SQL_PORT) in your environment.'
-    );
+  let host = rawHost.replace(/^mysql:\/\//i, '').replace(/\/.*$/, '');
+  const portMatch = host.match(/^([^:]+):(\d+)$/);
+  if (portMatch) {
+    host = portMatch[1];
+    port = Number(portMatch[2]);
+  }
+  if (!Number.isFinite(port) || port <= 0) port = 3306;
+
+  const missing: string[] = [];
+  if (!host) missing.push('SQL_HOST');
+  if (!user) missing.push('SQL_USER');
+  if (!database) missing.push('SQL_DB_NAME');
+
+  if (missing.length > 0) {
+    const err = new Error(
+      `MySQL database configuration is missing: ${missing.join(', ')}`
+    ) as Error & { code?: string; missingEnv?: string[] };
+    err.code = 'MISSING_ENV';
+    err.missingEnv = missing;
+    throw err;
   }
 
   return { host, user, password, database, port };
@@ -276,10 +316,10 @@ export function ensureMysqlSchemaReady(): Promise<void> {
       `);
 
       // Forward-migrate older Hostinger MySQL databases missing newer columns
-      await ensureColumnExists(pool, 'bookings', 'wheelchair_count', 'INT NOT NULL DEFAULT 0 AFTER `luggage_count`');
-      await ensureColumnExists(pool, 'bookings', 'extra_suitcase_count', 'INT NOT NULL DEFAULT 0 AFTER `wheelchair_count`');
-      await ensureColumnExists(pool, 'users', 'uid', 'VARCHAR(255) DEFAULT NULL AFTER `id`');
-      await ensureColumnExists(pool, 'users', 'must_change_password', 'BOOLEAN NOT NULL DEFAULT FALSE AFTER `role`');
+      await ensureColumnExists(pool, 'bookings', 'wheelchair_count', 'INT NOT NULL DEFAULT 0');
+      await ensureColumnExists(pool, 'bookings', 'extra_suitcase_count', 'INT NOT NULL DEFAULT 0');
+      await ensureColumnExists(pool, 'users', 'uid', 'VARCHAR(255) DEFAULT NULL');
+      await ensureColumnExists(pool, 'users', 'must_change_password', 'BOOLEAN NOT NULL DEFAULT FALSE');
 
       // Helpful query indexes for dashboard & availability checks
       await ensureIndexExists(pool, 'bookings', 'idx_bookings_customer_id', '`customer_id`');
@@ -339,11 +379,32 @@ export function parseJsonObject(value: unknown): Record<string, unknown> | null 
   return null;
 }
 
+export interface MysqlHealthStatus {
+  ok: boolean;
+  code?: string;
+  missingEnv?: string[];
+}
+
+export async function checkMysqlHealth(): Promise<MysqlHealthStatus> {
+  try {
+    const pool = getPool();
+    await pool.query('SELECT 1');
+    return { ok: true };
+  } catch (err) {
+    const e = err as { code?: string; missingEnv?: string[]; message?: string };
+    console.error('[health] MySQL check failed:', e?.code || 'UNKNOWN', e?.message || err);
+    return {
+      ok: false,
+      code: e?.code || 'UNKNOWN_DB_ERROR',
+      ...(Array.isArray(e?.missingEnv) && e.missingEnv.length > 0
+        ? { missingEnv: e.missingEnv }
+        : {}),
+    };
+  }
+}
+
 export function isMysqlHealthy(): Promise<boolean> {
-  return getPool()
-    .query('SELECT 1')
-    .then(() => true)
-    .catch(() => false);
+  return checkMysqlHealth().then((r) => r.ok);
 }
 
 export const users = mysqlSchema.users;

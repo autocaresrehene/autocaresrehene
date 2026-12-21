@@ -17,7 +17,7 @@ import {
   users,
   vehicleAvailability,
   vehicles,
-  isMysqlHealthy,
+  checkMysqlHealth,
   closeDatabasePool,
   parseJsonObject,
   parseJsonStringArray,
@@ -619,12 +619,14 @@ async function startServer() {
     })
   );
 
-  // Production health check (verifies live MySQL connectivity)
+  // Production health check (verifies live MySQL connectivity without exposing secrets)
   app.get('/api/health', async (_req, res) => {
-    const dbOk = await isMysqlHealthy();
-    res.status(dbOk ? 200 : 503).json({
-      status: dbOk ? 'ok' : 'degraded',
-      database: dbOk ? 'mysql_connected' : 'mysql_unavailable',
+    const health = await checkMysqlHealth();
+    res.status(health.ok ? 200 : 503).json({
+      status: health.ok ? 'ok' : 'degraded',
+      database: health.ok ? 'mysql_connected' : 'mysql_unavailable',
+      ...(health.code ? { code: health.code } : {}),
+      ...(health.missingEnv ? { missingEnv: health.missingEnv } : {}),
       timestamp: new Date().toISOString(),
     });
   });
