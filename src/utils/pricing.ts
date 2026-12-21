@@ -501,30 +501,64 @@ export function buildWhatsAppUrl(params: {
   destination?: string;
   date?: string;
   passengers?: number;
+  language?: 'es' | 'en' | 'fr';
   customMessage?: string;
 }): string {
   const phone = '34692380185';
+  const lang = params.language === 'en' || params.language === 'fr' ? params.language : 'es';
   let message = params.customMessage;
   if (!message) {
     if (params.reference) {
-      const parts = [
-        `Hello AUTOCARES REHENE, I have generated quotation ${params.reference}. I would like to discuss my bus rental booking.`,
-      ];
+      const parts =
+        lang === 'en'
+          ? [`Hello AUTOCARES REHENE, I have generated quotation ${params.reference}. I would like to discuss my bus rental booking.`]
+          : lang === 'fr'
+            ? [`Bonjour AUTOCARES REHENE, j'ai généré le devis ${params.reference}. Je souhaite discuter de ma réservation d'autocar.`]
+            : [`Hola AUTOCARES REHENE, he generado el presupuesto ${params.reference}. Me gustaría consultar mi reserva de autocar.`];
+
       if (params.departure && params.destination) {
-        parts.push(`Route: ${params.departure} -> ${params.destination}`);
+        parts.push(
+          lang === 'en'
+            ? `Route: ${params.departure} -> ${params.destination}`
+            : lang === 'fr'
+              ? `Itinéraire : ${params.departure} -> ${params.destination}`
+              : `Ruta: ${params.departure} -> ${params.destination}`
+        );
       } else if (params.departure) {
-        parts.push(`Location: ${params.departure}`);
+        parts.push(
+          lang === 'en'
+            ? `Location: ${params.departure}`
+            : lang === 'fr'
+              ? `Lieu : ${params.departure}`
+              : `Salida: ${params.departure}`
+        );
       }
       if (params.date) {
-        parts.push(`Date: ${params.date}`);
+        parts.push(
+          lang === 'en'
+            ? `Date: ${params.date}`
+            : lang === 'fr'
+              ? `Date : ${params.date}`
+              : `Fecha: ${params.date}`
+        );
       }
       if (params.passengers) {
-        parts.push(`Passengers: ${params.passengers}`);
+        parts.push(
+          lang === 'en'
+            ? `Passengers: ${params.passengers}`
+            : lang === 'fr'
+              ? `Passagers : ${params.passengers}`
+              : `Pasajeros: ${params.passengers}`
+        );
       }
       message = parts.join('\n');
     } else {
       message =
-        'Hello AUTOCARES REHENE, I would like to enquire about renting a bus or coach.';
+        lang === 'en'
+          ? 'Hello AUTOCARES REHENE, I would like to enquire about renting a bus or coach.'
+          : lang === 'fr'
+            ? "Bonjour AUTOCARES REHENE, je souhaite obtenir un devis pour la location d'un autocar."
+            : 'Hola AUTOCARES REHENE, me gustaría pedir información para alquilar un autocar.';
     }
   }
   return `https://wa.me/${phone}?text=${encodeURIComponent(message)}`;

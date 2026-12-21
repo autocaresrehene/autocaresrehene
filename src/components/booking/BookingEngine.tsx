@@ -1619,7 +1619,7 @@ export const BookingEngine: React.FC<BookingEngineProps> = ({
         })}
         <span aria-hidden="true" className="w-px h-6 bg-white/[0.12] mx-0.5 shrink-0" />
         <a
-          href={buildWhatsAppUrl({})}
+          href={buildWhatsAppUrl({ language })}
           target="_blank"
           rel="noopener noreferrer"
           aria-label="Contact AUTOCARES REHENE on WhatsApp"

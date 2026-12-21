@@ -284,7 +284,7 @@ function mapBookingRow(
     currency: b.currency,
     status: b.status,
     comments: b.comments ?? null,
-    language: (b.language as Language) || 'en',
+    language: (b.language as Language) || 'es',
     routePolyline: b.routePolyline ?? null,
     createdAt: safeToIsoString(b.createdAt),
     updatedAt: safeToIsoString(b.updatedAt),
@@ -295,7 +295,7 @@ function mapBookingRow(
           email: customer.email,
           phone: customer.phone,
           companyName: customer.companyName ?? null,
-          preferredLanguage: (customer.preferredLanguage as Language) || 'en',
+          preferredLanguage: (customer.preferredLanguage as Language) || 'es',
         }
       : undefined,
     vehicle: vehicle ? mapVehicle(vehicle) : undefined,
@@ -399,7 +399,7 @@ function buildSnapshotFromEntities(
       companyName: customer.companyName ?? null,
     },
     comments: b.comments ?? null,
-    language: (b.language as Language) || 'en',
+    language: (b.language as Language) || 'es',
   };
 }
 
@@ -458,7 +458,7 @@ function normalizeQuotationSnapshot(s: any): QuotationSnapshot {
       companyName: c.companyName || null,
     },
     comments: s?.comments || null,
-    language: s?.language || 'en',
+    language: s?.language || 'es',
   };
 }
 
@@ -571,7 +571,7 @@ const createBookingSchema = z.object({
   returnDistanceKm: z.number().min(0).max(20000).optional(),
   durationMinutes: z.number().min(0).max(20000).optional(),
   routePolyline: z.string().max(100000).nullable().optional(),
-  language: z.enum(['en', 'fr', 'es']).default('en'),
+  language: z.enum(['en', 'fr', 'es']).default('es'),
   customer: z.object({
     fullName: z.string().trim().min(2).max(150),
     email: z.string().trim().email().max(200),
@@ -1121,9 +1121,9 @@ async function startServer() {
         return;
       }
       const snapshot: QuotationSnapshot = { ...resolved.snapshot };
-      const langParam = req.query['lang'];
-      if (langParam === 'en' || langParam === 'fr' || langParam === 'es') {
-        snapshot.language = langParam;
+      const rawLangParam = String(req.query['lang'] ?? '').trim().toLowerCase().slice(0, 2);
+      if (rawLangParam === 'en' || rawLangParam === 'fr' || rawLangParam === 'es') {
+        snapshot.language = rawLangParam;
       }
 
       const pdfBuffer = await generateQuotationPdfBuffer(snapshot);
@@ -1153,9 +1153,9 @@ async function startServer() {
       }
       const snapshot: QuotationSnapshot = { ...resolved.snapshot };
 
-      const langOverride = req.body?.language;
-      if (langOverride === 'en' || langOverride === 'fr' || langOverride === 'es') {
-        snapshot.language = langOverride;
+      const rawLangOverride = String(req.body?.language ?? '').trim().toLowerCase().slice(0, 2);
+      if (rawLangOverride === 'en' || rawLangOverride === 'fr' || rawLangOverride === 'es') {
+        snapshot.language = rawLangOverride;
       }
 
       const recipient =

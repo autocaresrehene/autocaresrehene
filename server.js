@@ -58,7 +58,7 @@ var customers = mysqlTable("customers", {
   email: varchar("email", { length: 255 }).notNull().unique(),
   phone: varchar("phone", { length: 50 }).notNull(),
   companyName: varchar("company_name", { length: 255 }),
-  preferredLanguage: varchar("preferred_language", { length: 10 }).notNull().default("en"),
+  preferredLanguage: varchar("preferred_language", { length: 10 }).notNull().default("es"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at").defaultNow().onUpdateNow().notNull()
 });
@@ -157,7 +157,7 @@ var bookings = mysqlTable("bookings", {
   currency: varchar("currency", { length: 10 }).notNull().default("EUR"),
   status: varchar("status", { length: 50 }).notNull().default("new"),
   comments: text("comments"),
-  language: varchar("language", { length: 10 }).notNull().default("en"),
+  language: varchar("language", { length: 10 }).notNull().default("es"),
   routePolyline: text("route_polyline"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at").defaultNow().onUpdateNow().notNull()
@@ -171,7 +171,7 @@ var quotations = mysqlTable("quotations", {
   // JSON object string
   totalAmount: decimal("total_amount", { precision: 10, scale: 2 }).notNull(),
   currency: varchar("currency", { length: 10 }).notNull().default("EUR"),
-  language: varchar("language", { length: 10 }).notNull().default("en"),
+  language: varchar("language", { length: 10 }).notNull().default("es"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at").defaultNow().onUpdateNow().notNull()
 });
@@ -311,7 +311,7 @@ function ensureMysqlSchemaReady() {
           \`email\` VARCHAR(255) NOT NULL,
           \`phone\` VARCHAR(50) NOT NULL,
           \`company_name\` VARCHAR(255) DEFAULT NULL,
-          \`preferred_language\` VARCHAR(10) NOT NULL DEFAULT 'en',
+          \`preferred_language\` VARCHAR(10) NOT NULL DEFAULT 'es',
           \`created_at\` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
           \`updated_at\` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
           PRIMARY KEY (\`id\`),
@@ -387,7 +387,7 @@ function ensureMysqlSchemaReady() {
           \`currency\` VARCHAR(10) NOT NULL DEFAULT 'EUR',
           \`status\` VARCHAR(50) NOT NULL DEFAULT 'new',
           \`comments\` TEXT DEFAULT NULL,
-          \`language\` VARCHAR(10) NOT NULL DEFAULT 'en',
+          \`language\` VARCHAR(10) NOT NULL DEFAULT 'es',
           \`route_polyline\` MEDIUMTEXT DEFAULT NULL,
           \`created_at\` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
           \`updated_at\` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
@@ -406,7 +406,7 @@ function ensureMysqlSchemaReady() {
           \`snapshot\` MEDIUMTEXT NOT NULL,
           \`total_amount\` DECIMAL(10, 2) NOT NULL,
           \`currency\` VARCHAR(10) NOT NULL DEFAULT 'EUR',
-          \`language\` VARCHAR(10) NOT NULL DEFAULT 'en',
+          \`language\` VARCHAR(10) NOT NULL DEFAULT 'es',
           \`created_at\` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
           \`updated_at\` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
           PRIMARY KEY (\`id\`),
@@ -836,9 +836,31 @@ async function requireOwnerAuth(req, res, next) {
 // src/server/pdfGenerator.ts
 import fs from "node:fs";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import PDFDocument from "pdfkit";
+var __moduleDir = path.dirname(fileURLToPath(import.meta.url));
+function resolveAssetDir(subPath) {
+  const candidates = [
+    path.resolve(process.cwd(), subPath),
+    path.resolve(__moduleDir, "../../", subPath),
+    path.resolve(__moduleDir, subPath),
+    path.resolve(__moduleDir, "..", subPath)
+  ];
+  for (const dir of candidates) {
+    if (fs.existsSync(dir)) return dir;
+  }
+  return null;
+}
+function normalizeLanguage(raw) {
+  const code = String(raw ?? "es").trim().toLowerCase().slice(0, 2);
+  if (code === "en") return "en";
+  if (code === "fr") return "fr";
+  return "es";
+}
 var PDF_LABELS = {
   en: {
+    metaTitle: (ref) => `AUTOCARES REHENE Quotation ${ref}`,
+    metaSubject: (ref) => `Bus Rental Commercial Quotation ${ref}`,
     proposalTitle: "COMMERCIAL QUOTATION",
     reference: "Quotation Reference",
     date: "Issue Date",
@@ -851,7 +873,9 @@ var PDF_LABELS = {
     stops: "Intermediate Stops",
     outboundDate: "Outbound Date & Time",
     returnDate: "Return Date & Time",
+    totalDistanceLabel: "Estimated Distance",
     vehicle: "Selected Coach",
+    seatsUnit: "seats",
     passengers: "Passengers",
     luggage: "Luggage",
     comments: "Additional Notes",
@@ -862,21 +886,34 @@ var PDF_LABELS = {
     amount: "Amount (EUR)",
     oneWayTransport: "Base Coach Transportation (One-Way)",
     returnTransport: "Base Coach Transportation (Outbound + Return)",
+    mixedTimeComponent: "Mixed Rate \u2014 Time Component",
+    mixedDistComponent: "Mixed Rate \u2014 Distance Component",
     downtimeCharge: "Bus Downtime / Vehicle Idle Charge",
     valenciaHalfDay: "Valencia City Tour \u2014 Half-Day Package",
     valenciaFullDay: "Valencia City Tour \u2014 Full-Day Package",
-    totalAmount: "TOTAL QUOTATION AMOUNT (VAT Included / IVA Incluido)",
+    wheelchairLine: (pct) => `Wheelchair Access Surcharge (+${pct}% flat)`,
+    extraSuitcaseLine: (unit) => `Extra Suitcase (${unit} each)`,
+    tollsLine: "Tolls & Parking",
+    subtotalExVatLine: "Subtotal (Excl. VAT)",
+    vatLine: (pct) => `VAT (${pct}%)`,
+    totalAmountInclVat: "TOTAL QUOTATION AMOUNT (VAT Included)",
+    totalAmountExVat: "TOTAL QUOTATION AMOUNT (EUR)",
     tripTypeNames: {
       one_way: "One-Way Private Coach Transfer",
       return: "Return Private Coach Charter",
       valencia_tour: "Valencia City Tour"
     },
-    footerNote: "All prices are expressed in Euros (EUR) and include private coach hire with a professional licensed driver (IVA incluido / VAT included). Confirmation is subject to fleet availability at booking confirmation.",
+    footerNoteInclVat: "All prices are expressed in Euros (EUR) and include private coach hire with a professional licensed driver (VAT included). Confirmation is subject to fleet availability at booking confirmation.",
+    footerNoteExVat: "All prices are expressed in Euros (EUR) and include private coach hire with a professional licensed driver. Confirmation is subject to fleet availability at booking confirmation.",
     contactLine: "AUTOCARES REHENE  |  WhatsApp: +34 692 38 01 85  |  Tel: +34 692 38 01 85  |  info@autocaresrehene.com",
     idleDaysSuffix: "idle day(s)",
     kmUnit: "km",
     hoursUnit: "hours",
+    perDaySuffix: "/day",
     fixedUnit: "Fixed package",
+    flatLabel: (pct) => `${pct}% flat`,
+    usersSuffix: "user(s)",
+    piecesSuffix: "pc(s)",
     cancellationTitle: "CANCELLATION CONDITIONS",
     cancellationBullets: [
       "\u2022 Cancellation free of charge if notified in writing 72 hours or more in advance of the scheduled departure date and time.",
@@ -891,6 +928,8 @@ var PDF_LABELS = {
     ]
   },
   fr: {
+    metaTitle: (ref) => `Devis AUTOCARES REHENE ${ref}`,
+    metaSubject: (ref) => `Devis Commercial Location Autocar ${ref}`,
     proposalTitle: "DEVIS COMMERCIAL",
     reference: "R\xE9f\xE9rence du Devis",
     date: "Date d\u2019\xE9mission",
@@ -903,7 +942,9 @@ var PDF_LABELS = {
     stops: "Arr\xEAts interm\xE9diaires",
     outboundDate: "Date et heure aller",
     returnDate: "Date et heure retour",
+    totalDistanceLabel: "Distance estim\xE9e",
     vehicle: "Autocar s\xE9lectionn\xE9",
+    seatsUnit: "places",
     passengers: "Passagers",
     luggage: "Bagages",
     comments: "Remarques",
@@ -914,21 +955,34 @@ var PDF_LABELS = {
     amount: "Montant (EUR)",
     oneWayTransport: "Transport en Autocar Priv\xE9 (Aller Simple)",
     returnTransport: "Transport en Autocar Priv\xE9 (Aller + Retour)",
+    mixedTimeComponent: "Tarif Mixte \u2014 Part Horaire",
+    mixedDistComponent: "Tarif Mixte \u2014 Part Kilom\xE9trique",
     downtimeCharge: "Frais d\u2019Immobilisation du V\xE9hicule",
     valenciaHalfDay: "Visite de Valence \u2014 Forfait Demi-Journ\xE9e",
     valenciaFullDay: "Visite de Valence \u2014 Forfait Journ\xE9e Compl\xE8te",
-    totalAmount: "MONTANT TOTAL DU DEVIS (TVA INCLUSE / IVA INCLUIDO)",
+    wheelchairLine: (pct) => `Suppl\xE9ment Fauteuil Roulant (+${pct}% forfait)`,
+    extraSuitcaseLine: (unit) => `Bagages Suppl\xE9mentaires (${unit}/u.)`,
+    tollsLine: "P\xE9ages et Stationnement",
+    subtotalExVatLine: "Sous-total (HT)",
+    vatLine: (pct) => `TVA (${pct}%)`,
+    totalAmountInclVat: "MONTANT TOTAL DU DEVIS (TVA Incluse)",
+    totalAmountExVat: "MONTANT TOTAL DU DEVIS (EUR)",
     tripTypeNames: {
       one_way: "Transfert Priv\xE9 Aller Simple",
       return: "Location d\u2019Autocar Aller-Retour",
       valencia_tour: "Visite de Valence"
     },
-    footerNote: "Tous les tarifs sont exprim\xE9s en Euros (EUR) et incluent l\u2019autocar priv\xE9 avec chauffeur professionnel (TVA incluse / IVA incluido). Confirmation sous r\xE9serve de disponibilit\xE9 lors de la validation.",
+    footerNoteInclVat: "Tous les tarifs sont exprim\xE9s en Euros (EUR) et incluent l\u2019autocar priv\xE9 avec chauffeur professionnel (TVA incluse). Confirmation sous r\xE9serve de disponibilit\xE9 lors de la validation.",
+    footerNoteExVat: "Tous les tarifs sont exprim\xE9s en Euros (EUR) et incluent l\u2019autocar priv\xE9 avec chauffeur professionnel. Confirmation sous r\xE9serve de disponibilit\xE9 lors de la validation.",
     contactLine: "AUTOCARES REHENE  |  WhatsApp : +34 692 38 01 85  |  T\xE9l : +34 692 38 01 85  |  info@autocaresrehene.com",
-    idleDaysSuffix: "jour(s) d\u2019immobilisation",
+    idleDaysSuffix: "jour(s) immo.",
     kmUnit: "km",
     hoursUnit: "heures",
+    perDaySuffix: "/jour",
     fixedUnit: "Forfait fixe",
+    flatLabel: (pct) => `${pct}% forfait`,
+    usersSuffix: "pers.",
+    piecesSuffix: "u.",
     cancellationTitle: "CONDITIONS D\u2019ANNULATION",
     cancellationBullets: [
       "\u2022 Annulation sans frais si notifi\xE9e par \xE9crit 72 heures ou plus avant la date et l\u2019heure de d\xE9part.",
@@ -943,6 +997,8 @@ var PDF_LABELS = {
     ]
   },
   es: {
+    metaTitle: (ref) => `Presupuesto AUTOCARES REHENE ${ref}`,
+    metaSubject: (ref) => `Presupuesto Comercial Alquiler Autocar ${ref}`,
     proposalTitle: "PRESUPUESTO COMERCIAL",
     reference: "Referencia",
     date: "Fecha de emisi\xF3n",
@@ -955,7 +1011,9 @@ var PDF_LABELS = {
     stops: "Paradas intermedias",
     outboundDate: "Fecha y hora de salida",
     returnDate: "Fecha y hora de regreso",
+    totalDistanceLabel: "Distancia estimada",
     vehicle: "Autocar seleccionado",
+    seatsUnit: "plazas",
     passengers: "Pasajeros",
     luggage: "Equipaje",
     comments: "Observaciones",
@@ -966,21 +1024,34 @@ var PDF_LABELS = {
     amount: "Importe (EUR)",
     oneWayTransport: "Transporte Privado en Autocar (Solo Ida)",
     returnTransport: "Transporte Privado en Autocar (Ida + Vuelta)",
+    mixedTimeComponent: "Tarifa Mixta \u2014 Componente Hora",
+    mixedDistComponent: "Tarifa Mixta \u2014 Componente Distancia",
     downtimeCharge: "Cargo por Inactividad / Estancia del Bus",
     valenciaHalfDay: "Tour por Valencia \u2014 Paquete Medio D\xEDa",
     valenciaFullDay: "Tour por Valencia \u2014 Paquete D\xEDa Completo",
-    totalAmount: "IMPORTE TOTAL DEL PRESUPUESTO (IVA INCLUIDO)",
+    wheelchairLine: (pct) => `Recargo Silla de Ruedas (+${pct}% fijo)`,
+    extraSuitcaseLine: (unit) => `Maletas Extra (${unit}/u.)`,
+    tollsLine: "Peajes y Aparcamiento",
+    subtotalExVatLine: "Subtotal (sin IVA)",
+    vatLine: (pct) => `IVA (${pct}%)`,
+    totalAmountInclVat: "IMPORTE TOTAL DEL PRESUPUESTO (IVA INCLUIDO)",
+    totalAmountExVat: "IMPORTE TOTAL DEL PRESUPUESTO (EUR)",
     tripTypeNames: {
       one_way: "Traslado Privado Solo Ida",
       return: "Servicio Privado Ida y Vuelta",
       valencia_tour: "Tour por Valencia"
     },
-    footerNote: "Todos los importes est\xE1n expresados en Euros (EUR) e incluyen autocar privado con conductor profesional (IVA incluido). Confirmaci\xF3n sujeta a disponibilidad de flota.",
+    footerNoteInclVat: "Todos los importes est\xE1n expresados en Euros (EUR) e incluyen autocar privado con conductor profesional (IVA incluido). Confirmaci\xF3n sujeta a disponibilidad de flota.",
+    footerNoteExVat: "Todos los importes est\xE1n expresados en Euros (EUR) e incluyen autocar privado con conductor profesional. Confirmaci\xF3n sujeta a disponibilidad de flota.",
     contactLine: "AUTOCARES REHENE  |  WhatsApp: +34 692 38 01 85  |  Tel: +34 692 38 01 85  |  info@autocaresrehene.com",
     idleDaysSuffix: "d\xEDa(s) de estancia",
     kmUnit: "km",
     hoursUnit: "horas",
+    perDaySuffix: "/d\xEDa",
     fixedUnit: "Tarifa fija",
+    flatLabel: (pct) => `${pct}% fijo`,
+    usersSuffix: "usuario(s)",
+    piecesSuffix: "ud(s).",
     cancellationTitle: "CONDICIONES DE CANCELACI\xD3N",
     cancellationBullets: [
       "\u2022 Cancelaci\xF3n sin coste si se comunica por escrito con 72 horas o m\xE1s de antelaci\xF3n a la fecha y hora de salida.",
@@ -1011,23 +1082,24 @@ function formatDateDDMMYYYY(dateStr) {
   return dateStr;
 }
 async function generateQuotationPdfBuffer(snapshot) {
-  const lang = snapshot.language === "fr" || snapshot.language === "es" ? snapshot.language : "en";
+  const lang = normalizeLanguage(snapshot.language);
   const L = PDF_LABELS[lang];
+  const hasVatBreakdown = Number(snapshot.vatPercent || 0) > 0;
   return new Promise((resolve, reject) => {
     const doc = new PDFDocument({
       size: "A4",
       margins: { top: 28, left: 32, right: 32, bottom: 16 },
       info: {
-        Title: `AUTOCARES REHENE Quotation ${snapshot.reference}`,
+        Title: L.metaTitle(snapshot.reference),
         Author: "AUTOCARES REHENE",
-        Subject: `Bus Rental Commercial Quotation ${snapshot.reference}`
+        Subject: L.metaSubject(snapshot.reference)
       }
     });
     const chunks = [];
     doc.on("data", (chunk) => chunks.push(chunk));
     doc.on("end", () => resolve(Buffer.concat(chunks)));
     doc.on("error", reject);
-    const fontsDir = path.resolve(process.cwd(), "public/assets/fonts");
+    const fontsDir = resolveAssetDir("public/assets/fonts") || path.resolve(process.cwd(), "public/assets/fonts");
     const poppinsRegularPath = path.join(fontsDir, "Poppins-Regular.ttf");
     const poppinsMediumPath = path.join(fontsDir, "Poppins-Medium.ttf");
     const poppinsSemiBoldPath = path.join(fontsDir, "Poppins-SemiBold.ttf");
@@ -1054,11 +1126,8 @@ async function generateQuotationPdfBuffer(snapshot) {
     const border = "#E5E7EB";
     const lightBg = "#F8F9FB";
     doc.rect(0, 0, pageWidth, 5).fill(orange);
-    const logoPath = path.resolve(
-      process.cwd(),
-      "public/assets/aistudio/autocares_rehene_png_1483a4bb.png"
-    );
-    if (fs.existsSync(logoPath)) {
+    const logoPath = resolveAssetDir("public/assets/aistudio/autocares_rehene_png_1483a4bb.png");
+    if (logoPath) {
       doc.image(logoPath, 32, 22, { width: 160 });
     } else {
       doc.font(fontBold).fontSize(17).fillColor(black).text("AUTOCARES REHENE", 32, 26);
@@ -1093,7 +1162,7 @@ async function generateQuotationPdfBuffer(snapshot) {
     doc.font(fontSemiBold).fontSize(7.5).fillColor(orange).text(L.vehicle.toUpperCase(), rightX + 10, y + 9);
     doc.font(fontBold).fontSize(10).fillColor(black).text(snapshot.vehicleName, rightX + 10, y + 22, { width: colW - 20 });
     doc.font(fontRegular).fontSize(8.2).fillColor(charcoal).text(
-      `${snapshot.vehicleCategory} \xB7 ${snapshot.vehicleSeats} seats`,
+      `${snapshot.vehicleCategory} \xB7 ${snapshot.vehicleSeats} ${L.seatsUnit}`,
       rightX + 10,
       y + 38,
       { width: colW - 20 }
@@ -1129,22 +1198,25 @@ async function generateQuotationPdfBuffer(snapshot) {
     }
     if (snapshot.tripType !== "valencia_tour") {
       const distDetail = snapshot.tripType === "return" ? `${snapshot.totalDistanceKm.toFixed(1)} ${L.kmUnit} (${snapshot.outboundDistanceKm.toFixed(1)} + ${snapshot.returnDistanceKm.toFixed(1)} ${L.kmUnit})` : `${snapshot.totalDistanceKm.toFixed(1)} ${L.kmUnit}`;
-      rows.push([L.quantity, distDetail]);
+      rows.push([L.totalDistanceLabel, distDetail]);
+    }
+    if (snapshot.comments && snapshot.comments.trim()) {
+      rows.push([L.comments, snapshot.comments.trim()]);
     }
     for (const [label, value] of rows) {
-      doc.font(fontSemiBold).fontSize(8.2).fillColor(charcoal).text(label, 32, y, { width: 140 });
-      doc.font(fontRegular).fontSize(8.5).fillColor(black).text(value, 180, y, { width: contentWidth - 148 });
+      doc.font(fontSemiBold).fontSize(8).fillColor(charcoal).text(label, 32, y, { width: 140 });
+      doc.font(fontRegular).fontSize(8.2).fillColor(black).text(value, 180, y, { width: contentWidth - 148 });
       const textHeight = doc.heightOfString(value, { width: contentWidth - 148 });
-      y += Math.max(15, textHeight + 4);
+      y += Math.max(14, Math.min(textHeight + 3, 34));
     }
-    y += 10;
+    y += 8;
     doc.font(fontSemiBold).fontSize(8).fillColor(orange).text(L.pricingSection, 32, y);
     y += 14;
     doc.rect(32, y, contentWidth, 22).fill(black);
     doc.font(fontSemiBold).fontSize(7.8).fillColor("#FFFFFF");
-    doc.text(L.description, 40, y + 6, { width: 220 });
-    doc.text(L.quantity, 275, y + 6, { width: 90 });
-    doc.text(L.unitPrice, 375, y + 6, { width: 70, align: "right" });
+    doc.text(L.description, 40, y + 6, { width: 220, lineBreak: false });
+    doc.text(L.quantity, 275, y + 6, { width: 90, lineBreak: false });
+    doc.text(L.unitPrice, 375, y + 6, { width: 70, align: "right", lineBreak: false });
     doc.text(L.amount, 455, y + 6, { width: contentWidth - 431, align: "right", lineBreak: false });
     y += 22;
     const lineItems = [];
@@ -1167,13 +1239,13 @@ async function generateQuotationPdfBuffer(snapshot) {
       const hCost = Number(snapshot.durationHours || 0) * Number(snapshot.hourlyRate || 0);
       const kmCost = Number(snapshot.totalDistanceKm || 0) * Number(snapshot.mixedKmRate || 0);
       lineItems.push({
-        desc: lang === "es" ? "Tarifa Mixta \u2014 Componente Hora" : lang === "fr" ? "Tarif Mixte \u2014 Part Horaire" : "Mixed Rate \u2014 Time Component",
+        desc: L.mixedTimeComponent,
         qty: `${Number(snapshot.durationHours || 0).toFixed(1)} ${L.hoursUnit}`,
         rate: `${fmtEur(snapshot.hourlyRate)}/h`,
         amount: hCost
       });
       lineItems.push({
-        desc: lang === "es" ? "Tarifa Mixta \u2014 Componente Distancia" : lang === "fr" ? "Tarif Mixte \u2014 Part Kilom\xE9trique" : "Mixed Rate \u2014 Distance Component",
+        desc: L.mixedDistComponent,
         qty: `${snapshot.totalDistanceKm.toFixed(1)} ${L.kmUnit}`,
         rate: `\u20AC${Number(snapshot.mixedKmRate).toFixed(4)}/${L.kmUnit}`,
         amount: kmCost
@@ -1198,7 +1270,7 @@ async function generateQuotationPdfBuffer(snapshot) {
       lineItems.push({
         desc: L.downtimeCharge,
         qty: dtDetail,
-        rate: snapshot.downtimePricingMode === "per_idle_day" && snapshot.idleDays > 0 ? `${fmtEur(snapshot.downtimeCharge / snapshot.idleDays)}/day` : L.fixedUnit,
+        rate: snapshot.downtimePricingMode === "per_idle_day" && snapshot.idleDays > 0 ? `${fmtEur(snapshot.downtimeCharge / snapshot.idleDays)}${L.perDaySuffix}` : L.fixedUnit,
         amount: snapshot.downtimeCharge
       });
     }
@@ -1207,45 +1279,45 @@ async function generateQuotationPdfBuffer(snapshot) {
       const wcTarget = snapshot.wheelchairSurchargeBase === "total" ? snapshot.basePrice + snapshot.downtimeCharge : snapshot.basePrice;
       const flatWcAmount = snapshot.wheelchairSurcharge > 0 ? snapshot.wheelchairSurcharge : Math.round(wcTarget * (wcPct / 100) * 100) / 100;
       lineItems.push({
-        desc: lang === "es" ? `Recargo Silla de Ruedas (+${wcPct}% fijo)` : lang === "fr" ? `Suppl\xE9ment Fauteuil Roulant (+${wcPct}% forfait)` : `Wheelchair Access Surcharge (+${wcPct}% flat)`,
-        qty: `${snapshot.wheelchairCount} user(s)`,
-        rate: `${wcPct}% flat`,
+        desc: L.wheelchairLine(wcPct),
+        qty: `${snapshot.wheelchairCount} ${L.usersSuffix}`,
+        rate: L.flatLabel(wcPct),
         amount: flatWcAmount
       });
     }
     if (snapshot.extraSuitcaseCount > 0) {
       const scUnit = Number(snapshot.extraSuitcaseFee ?? 5);
       lineItems.push({
-        desc: lang === "es" ? `Maletas Extra (${fmtEur(scUnit)} / u.)` : lang === "fr" ? `Bagages Suppl\xE9mentaires (${fmtEur(scUnit)})` : `Extra Suitcase (${fmtEur(scUnit)} each)`,
-        qty: `${snapshot.extraSuitcaseCount} pc(s)`,
-        rate: `${fmtEur(scUnit)}/pc`,
+        desc: L.extraSuitcaseLine(fmtEur(scUnit)),
+        qty: `${snapshot.extraSuitcaseCount} ${L.piecesSuffix}`,
+        rate: `${fmtEur(scUnit)}/${lang === "en" ? "pc" : L.piecesSuffix}`,
         amount: snapshot.extraSuitcaseCharge || snapshot.extraSuitcaseCount * scUnit
       });
     }
     if (Number(snapshot.tollsAndParking || 0) > 0) {
       lineItems.push({
-        desc: lang === "es" ? "Peajes y Aparcamiento" : lang === "fr" ? "P\xE9ages et Stationnement" : "Tolls & Parking",
+        desc: L.tollsLine,
         qty: L.fixedUnit,
         rate: L.fixedUnit,
         amount: Number(snapshot.tollsAndParking)
       });
     }
-    if (Number(snapshot.vatPercent || 0) > 0) {
+    if (hasVatBreakdown) {
       lineItems.push({
-        desc: lang === "es" ? `Subtotal (sin IVA)` : lang === "fr" ? `Sous-total (HT)` : `Subtotal (Excl. VAT)`,
+        desc: L.subtotalExVatLine,
         qty: "\u2014",
         rate: "\u2014",
         amount: Number(snapshot.subtotalExVat || 0)
       });
       lineItems.push({
-        desc: lang === "es" ? `IVA (${snapshot.vatPercent}%)` : lang === "fr" ? `TVA (${snapshot.vatPercent}%)` : `VAT / IVA (${snapshot.vatPercent}%)`,
+        desc: L.vatLine(Number(snapshot.vatPercent)),
         qty: `${snapshot.vatPercent}%`,
         rate: `${snapshot.vatPercent}%`,
         amount: Number(snapshot.vatAmount || 0)
       });
     }
     const rowH = lineItems.length >= 6 ? 16 : lineItems.length >= 4 ? 18 : lineItems.length > 2 ? 20 : 24;
-    const cellFontSize = lineItems.length >= 6 ? 7.4 : 8.2;
+    const cellFontSize = lineItems.length >= 6 ? 7.4 : 8.1;
     const cellOffsetY = rowH <= 16 ? 4 : rowH <= 18 ? 4.5 : rowH <= 20 ? 5 : 7;
     lineItems.forEach((item, idx) => {
       if (idx % 2 === 1) {
@@ -1266,10 +1338,14 @@ async function generateQuotationPdfBuffer(snapshot) {
     y += 10;
     const totalBarY = y;
     doc.roundedRect(32, totalBarY, contentWidth, 34, 5).fill(black);
-    doc.font(fontSemiBold).fontSize(9.5).fillColor("#FFFFFF").text(L.totalAmount, 44, totalBarY + 11, { width: 310 });
-    doc.font(fontBold).fontSize(12.5).fillColor(orange).text(fmtEur(snapshot.totalAmount), 370, totalBarY + 9, {
-      width: contentWidth - 340,
-      align: "right"
+    doc.font(fontSemiBold).fontSize(9.2).fillColor("#FFFFFF").text(hasVatBreakdown ? L.totalAmountInclVat : L.totalAmountExVat, 44, totalBarY + 11, {
+      width: 340,
+      lineBreak: false
+    });
+    doc.font(fontBold).fontSize(12.5).fillColor(orange).text(fmtEur(snapshot.totalAmount), 385, totalBarY + 9, {
+      width: contentWidth - 361,
+      align: "right",
+      lineBreak: false
     });
     const footerTopLimit = doc.page.height - 56;
     y = Math.min(totalBarY + 46, footerTopLimit - 135);
@@ -1307,7 +1383,7 @@ async function generateQuotationPdfBuffer(snapshot) {
     }
     const singleFooterY = doc.page.height - 52;
     doc.moveTo(32, singleFooterY - 6).lineTo(pageWidth - 32, singleFooterY - 6).lineWidth(0.5).strokeColor(border).stroke();
-    doc.font(fontRegular).fontSize(6.2).fillColor(charcoal).text(L.footerNote, 32, singleFooterY, {
+    doc.font(fontRegular).fontSize(6.2).fillColor(charcoal).text(hasVatBreakdown ? L.footerNoteInclVat : L.footerNoteExVat, 32, singleFooterY, {
       width: contentWidth,
       height: 22,
       ellipsis: true,
@@ -1324,11 +1400,90 @@ async function generateQuotationPdfBuffer(snapshot) {
 
 // src/server/emailService.ts
 import nodemailer from "nodemailer";
+function normalizeLanguage2(raw) {
+  const code = String(raw ?? "es").trim().toLowerCase().slice(0, 2);
+  if (code === "en") return "en";
+  if (code === "fr") return "fr";
+  return "es";
+}
 var SUBJECTS = {
   en: (ref) => `AUTOCARES REHENE \u2014 Bus Rental Quotation ${ref}`,
   fr: (ref) => `AUTOCARES REHENE \u2014 Devis de Location d'Autocar ${ref}`,
   es: (ref) => `AUTOCARES REHENE \u2014 Presupuesto de Alquiler de Autocar ${ref}`
 };
+function buildEmailBody(lang, snapshot, routeLine) {
+  const scheduleLines = lang === "fr" ? [
+    `Aller : ${snapshot.outboundDate} \xE0 ${snapshot.outboundTime}`,
+    ...snapshot.returnDate ? [`Retour : ${snapshot.returnDate}${snapshot.returnTime ? ` \xE0 ${snapshot.returnTime}` : ""}`] : []
+  ] : lang === "es" ? [
+    `Salida: ${snapshot.outboundDate} a las ${snapshot.outboundTime}`,
+    ...snapshot.returnDate ? [`Regreso: ${snapshot.returnDate}${snapshot.returnTime ? ` a las ${snapshot.returnTime}` : ""}`] : []
+  ] : [
+    `Outbound: ${snapshot.outboundDate} at ${snapshot.outboundTime}`,
+    ...snapshot.returnDate ? [`Return: ${snapshot.returnDate}${snapshot.returnTime ? ` at ${snapshot.returnTime}` : ""}`] : []
+  ];
+  if (lang === "fr") {
+    return [
+      `Bonjour ${snapshot.customer.fullName},`,
+      "",
+      `Veuillez trouver ci-joint votre devis officiel de location d'autocar (${snapshot.reference}) de AUTOCARES REHENE.`,
+      "",
+      `Client : ${snapshot.customer.fullName}${snapshot.customer.companyName ? ` (${snapshot.customer.companyName})` : ""}`,
+      `Email : ${snapshot.customer.email}`,
+      `T\xE9l\xE9phone : ${snapshot.customer.phone}`,
+      `Itin\xE9raire : ${routeLine}`,
+      ...scheduleLines,
+      `Passagers : ${snapshot.passengers} | Bagages : ${snapshot.luggageCount}`,
+      `Autocar : ${snapshot.vehicleName} (${snapshot.vehicleSeats} places)`,
+      `Montant total : EUR ${Number(snapshot.totalAmount).toFixed(2)}`,
+      ...snapshot.comments ? [`Remarques : ${snapshot.comments}`] : [],
+      "",
+      "Pour confirmer ou discuter de votre r\xE9servation, r\xE9pondez \xE0 cet email ou contactez-nous sur WhatsApp : +34 692 38 01 85.",
+      "",
+      "AUTOCARES REHENE"
+    ].join("\n");
+  }
+  if (lang === "es") {
+    return [
+      `Hola ${snapshot.customer.fullName},`,
+      "",
+      `Adjuntamos su presupuesto oficial de alquiler de autocar (${snapshot.reference}) de AUTOCARES REHENE.`,
+      "",
+      `Cliente: ${snapshot.customer.fullName}${snapshot.customer.companyName ? ` (${snapshot.customer.companyName})` : ""}`,
+      `Email: ${snapshot.customer.email}`,
+      `Tel\xE9fono: ${snapshot.customer.phone}`,
+      `Itinerario: ${routeLine}`,
+      ...scheduleLines,
+      `Pasajeros: ${snapshot.passengers} | Equipaje: ${snapshot.luggageCount}`,
+      `Autocar: ${snapshot.vehicleName} (${snapshot.vehicleSeats} plazas)`,
+      `Importe total: EUR ${Number(snapshot.totalAmount).toFixed(2)}`,
+      ...snapshot.comments ? [`Observaciones: ${snapshot.comments}`] : [],
+      "",
+      "Para confirmar o comentar su reserva, responda a este correo o escr\xEDbanos por WhatsApp: +34 692 38 01 85.",
+      "",
+      "AUTOCARES REHENE"
+    ].join("\n");
+  }
+  return [
+    `Hello ${snapshot.customer.fullName},`,
+    "",
+    `Please find attached your official bus rental quotation (${snapshot.reference}) from AUTOCARES REHENE.`,
+    "",
+    `Customer: ${snapshot.customer.fullName}${snapshot.customer.companyName ? ` (${snapshot.customer.companyName})` : ""}`,
+    `Customer Email: ${snapshot.customer.email}`,
+    `Customer Phone: ${snapshot.customer.phone}`,
+    `Route: ${routeLine}`,
+    ...scheduleLines,
+    `Passengers: ${snapshot.passengers} | Luggage: ${snapshot.luggageCount}`,
+    `Coach: ${snapshot.vehicleName} (${snapshot.vehicleSeats} seats)`,
+    `Total Quotation: EUR ${Number(snapshot.totalAmount).toFixed(2)}`,
+    ...snapshot.comments ? [`Comments: ${snapshot.comments}`] : [],
+    "",
+    "To confirm or discuss your booking, reply to this email or contact us on WhatsApp: +34 692 38 01 85.",
+    "",
+    "AUTOCARES REHENE"
+  ].join("\n");
+}
 function sanitizeRefForFilename(ref) {
   return ref.replace(/[^A-Za-z0-9_-]/g, "") || "quotation";
 }
@@ -1342,7 +1497,7 @@ async function sendQuotationEmail(recipientEmail, snapshot, pdfBuffer, options) 
   const normalizedRecipient = recipientEmail.trim().toLowerCase();
   const rawOwnerCopy = options?.ownerCopyEmail?.trim().toLowerCase() || null;
   const ccRecipient = rawOwnerCopy && rawOwnerCopy !== normalizedRecipient ? rawOwnerCopy : void 0;
-  const lang = snapshot.language === "fr" || snapshot.language === "es" ? snapshot.language : "en";
+  const lang = normalizeLanguage2(snapshot.language);
   const subject = SUBJECTS[lang](snapshot.reference);
   if (!host || !user || !pass) {
     return {
@@ -1362,10 +1517,6 @@ async function sendQuotationEmail(recipientEmail, snapshot, pdfBuffer, options) 
       socketTimeout: 15e3
     });
     const routeLine = snapshot.destination && snapshot.destination.trim() ? `${snapshot.departureLocation} -> ${snapshot.destination}` : snapshot.departureLocation;
-    const scheduleLines = [
-      `Outbound: ${snapshot.outboundDate} at ${snapshot.outboundTime}`,
-      ...snapshot.returnDate ? [`Return: ${snapshot.returnDate}${snapshot.returnTime ? ` at ${snapshot.returnTime}` : ""}`] : []
-    ];
     const safeFileRef = sanitizeRefForFilename(snapshot.reference);
     await transporter.sendMail({
       from,
@@ -1373,25 +1524,7 @@ async function sendQuotationEmail(recipientEmail, snapshot, pdfBuffer, options) 
       cc: ccRecipient,
       replyTo: rawOwnerCopy || void 0,
       subject,
-      text: [
-        `Hello ${snapshot.customer.fullName},`,
-        "",
-        `Please find attached your official bus rental quotation (${snapshot.reference}) from AUTOCARES REHENE.`,
-        "",
-        `Customer: ${snapshot.customer.fullName}${snapshot.customer.companyName ? ` (${snapshot.customer.companyName})` : ""}`,
-        `Customer Email: ${snapshot.customer.email}`,
-        `Customer Phone: ${snapshot.customer.phone}`,
-        `Route: ${routeLine}`,
-        ...scheduleLines,
-        `Passengers: ${snapshot.passengers} | Luggage: ${snapshot.luggageCount}`,
-        `Coach: ${snapshot.vehicleName} (${snapshot.vehicleSeats} seats)`,
-        `Total Quotation: EUR ${Number(snapshot.totalAmount).toFixed(2)}`,
-        ...snapshot.comments ? [`Comments: ${snapshot.comments}`] : [],
-        "",
-        "To confirm or discuss your booking, reply to this email or contact us on WhatsApp: +34 692 38 01 85.",
-        "",
-        "AUTOCARES REHENE"
-      ].join("\n"),
+      text: buildEmailBody(lang, snapshot, routeLine),
       attachments: [
         {
           filename: `AUTOCARES-REHENE-Quotation-${safeFileRef}.pdf`,
@@ -1819,7 +1952,7 @@ function mapBookingRow(b, customer, vehicle, logs) {
     currency: b.currency,
     status: b.status,
     comments: b.comments ?? null,
-    language: b.language || "en",
+    language: b.language || "es",
     routePolyline: b.routePolyline ?? null,
     createdAt: safeToIsoString(b.createdAt),
     updatedAt: safeToIsoString(b.updatedAt),
@@ -1829,7 +1962,7 @@ function mapBookingRow(b, customer, vehicle, logs) {
       email: customer.email,
       phone: customer.phone,
       companyName: customer.companyName ?? null,
-      preferredLanguage: customer.preferredLanguage || "en"
+      preferredLanguage: customer.preferredLanguage || "es"
     } : void 0,
     vehicle: vehicle ? mapVehicle(vehicle) : void 0,
     emailLogs: logs?.map((l) => ({
@@ -1911,7 +2044,7 @@ function buildSnapshotFromEntities(b, customer, vehicle, pricing) {
       companyName: customer.companyName ?? null
     },
     comments: b.comments ?? null,
-    language: b.language || "en"
+    language: b.language || "es"
   };
 }
 function normalizeQuotationSnapshot(s) {
@@ -1969,7 +2102,7 @@ function normalizeQuotationSnapshot(s) {
       companyName: c.companyName || null
     },
     comments: s?.comments || null,
-    language: s?.language || "en"
+    language: s?.language || "es"
   };
 }
 async function resolveQuotationSnapshotAndStatus(ref) {
@@ -2046,7 +2179,7 @@ var createBookingSchema = z.object({
   returnDistanceKm: z.number().min(0).max(2e4).optional(),
   durationMinutes: z.number().min(0).max(2e4).optional(),
   routePolyline: z.string().max(1e5).nullable().optional(),
-  language: z.enum(["en", "fr", "es"]).default("en"),
+  language: z.enum(["en", "fr", "es"]).default("es"),
   customer: z.object({
     fullName: z.string().trim().min(2).max(150),
     email: z.string().trim().email().max(200),
@@ -2463,9 +2596,9 @@ async function startServer() {
         return;
       }
       const snapshot = { ...resolved.snapshot };
-      const langParam = req.query["lang"];
-      if (langParam === "en" || langParam === "fr" || langParam === "es") {
-        snapshot.language = langParam;
+      const rawLangParam = String(req.query["lang"] ?? "").trim().toLowerCase().slice(0, 2);
+      if (rawLangParam === "en" || rawLangParam === "fr" || rawLangParam === "es") {
+        snapshot.language = rawLangParam;
       }
       const pdfBuffer = await generateQuotationPdfBuffer(snapshot);
       const disposition = req.query["download"] === "1" ? "attachment" : "inline";
@@ -2491,9 +2624,9 @@ async function startServer() {
         return;
       }
       const snapshot = { ...resolved.snapshot };
-      const langOverride = req.body?.language;
-      if (langOverride === "en" || langOverride === "fr" || langOverride === "es") {
-        snapshot.language = langOverride;
+      const rawLangOverride = String(req.body?.language ?? "").trim().toLowerCase().slice(0, 2);
+      if (rawLangOverride === "en" || rawLangOverride === "fr" || rawLangOverride === "es") {
+        snapshot.language = rawLangOverride;
       }
       const recipient = typeof req.body?.email === "string" && z.string().email().safeParse(req.body.email).success ? req.body.email.trim().toLowerCase() : snapshot.customer.email;
       const ownerCopyEmail = await resolveOwnerNotificationEmail();

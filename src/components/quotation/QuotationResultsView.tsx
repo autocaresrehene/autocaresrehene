@@ -45,10 +45,8 @@ export const QuotationResultsView: React.FC<QuotationResultsViewProps> = ({
   const [pdfLang, setPdfLang] = useState<Language>(language);
 
   useEffect(() => {
-    if (quotation?.language) {
-      setPdfLang(quotation.language);
-    }
-  }, [quotation?.language]);
+    setPdfLang(language);
+  }, [language]);
 
   useEffect(() => {
     let active = true;
@@ -112,7 +110,7 @@ export const QuotationResultsView: React.FC<QuotationResultsViewProps> = ({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           email: quotation.customer.email,
-          language,
+          language: pdfLang,
         }),
       });
       const data = await res.json();
@@ -178,6 +176,7 @@ export const QuotationResultsView: React.FC<QuotationResultsViewProps> = ({
     destination: quotation.destination,
     date: quotation.outboundDate,
     passengers: quotation.passengers,
+    language: pdfLang,
   });
 
   return (
@@ -375,13 +374,21 @@ export const QuotationResultsView: React.FC<QuotationResultsViewProps> = ({
               <div className="flex items-start justify-between gap-4">
                 <div>
                   <p className="font-medium text-white">
-                    Wheelchair Access (+{quotation.wheelchairSurchargePercent ?? 30}% flat)
+                    {language === 'es'
+                      ? `Acceso silla de ruedas (+${quotation.wheelchairSurchargePercent ?? 30}% fijo)`
+                      : language === 'fr'
+                        ? `Supplément fauteuil roulant (+${quotation.wheelchairSurchargePercent ?? 30}% forfait)`
+                        : `Wheelchair Access (+${quotation.wheelchairSurchargePercent ?? 30}% flat)`}
                   </p>
                   <p className="text-xs text-neutral-400">
-                    {quotation.wheelchairCount} user(s) · applied once per booking
+                    {language === 'es'
+                      ? `${quotation.wheelchairCount} usuario(s) · aplicado una sola vez`
+                      : language === 'fr'
+                        ? `${quotation.wheelchairCount} pers. · appliqué une seule fois`
+                        : `${quotation.wheelchairCount} user(s) · applied once per booking`}
                   </p>
                 </div>
-                <span className="font-mono font-semibold text-white">
+                <span className="font-semibold text-white">
                   {formatEur(quotation.wheelchairSurcharge)}
                 </span>
               </div>
@@ -390,12 +397,18 @@ export const QuotationResultsView: React.FC<QuotationResultsViewProps> = ({
             {quotation.extraSuitcaseCount > 0 && quotation.extraSuitcaseCharge > 0 && (
               <div className="flex items-start justify-between gap-4">
                 <div>
-                  <p className="font-medium text-white">Extra Suitcases</p>
-                  <p className="text-xs text-neutral-400 font-mono">
+                  <p className="font-medium text-white">
+                    {language === 'es'
+                      ? 'Maletas adicionales'
+                      : language === 'fr'
+                        ? 'Valises supplémentaires'
+                        : 'Extra Suitcases'}
+                  </p>
+                  <p className="text-xs text-neutral-400">
                     {quotation.extraSuitcaseCount} × {formatEur(quotation.extraSuitcaseFee ?? 5)}
                   </p>
                 </div>
-                <span className="font-mono font-semibold text-white">
+                <span className="font-semibold text-white">
                   {formatEur(quotation.extraSuitcaseCharge)}
                 </span>
               </div>
@@ -403,8 +416,14 @@ export const QuotationResultsView: React.FC<QuotationResultsViewProps> = ({
 
             {Number(quotation.tollsAndParking || 0) > 0 && (
               <div className="flex items-start justify-between gap-4">
-                <p className="font-medium text-white">Tolls &amp; Parking</p>
-                <span className="font-mono font-semibold text-white">
+                <p className="font-medium text-white">
+                  {language === 'es'
+                    ? 'Peajes y aparcamiento'
+                    : language === 'fr'
+                      ? 'Péages et stationnement'
+                      : 'Tolls & Parking'}
+                </p>
+                <span className="font-semibold text-white">
                   {formatEur(quotation.tollsAndParking)}
                 </span>
               </div>
@@ -413,12 +432,24 @@ export const QuotationResultsView: React.FC<QuotationResultsViewProps> = ({
             {Number(quotation.vatPercent || 0) > 0 && (
               <>
                 <div className="flex items-start justify-between gap-4 pt-2 border-t border-white/[0.06] text-xs text-neutral-300">
-                  <span>Subtotal (excl. VAT)</span>
-                  <span className="font-mono">{formatEur(quotation.subtotalExVat)}</span>
+                  <span>
+                    {language === 'es'
+                      ? 'Subtotal (sin IVA)'
+                      : language === 'fr'
+                        ? 'Sous-total (HT)'
+                        : 'Subtotal (excl. VAT)'}
+                  </span>
+                  <span>{formatEur(quotation.subtotalExVat)}</span>
                 </div>
                 <div className="flex items-start justify-between gap-4 text-xs text-neutral-300">
-                  <span>VAT / IVA ({quotation.vatPercent}%)</span>
-                  <span className="font-mono">{formatEur(quotation.vatAmount)}</span>
+                  <span>
+                    {language === 'es'
+                      ? `IVA (${quotation.vatPercent}%)`
+                      : language === 'fr'
+                        ? `TVA (${quotation.vatPercent}%)`
+                        : `VAT / IVA (${quotation.vatPercent}%)`}
+                  </span>
+                  <span>{formatEur(quotation.vatAmount)}</span>
                 </div>
               </>
             )}

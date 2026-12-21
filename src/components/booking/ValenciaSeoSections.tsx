@@ -766,7 +766,7 @@ export const ValenciaSeoSections: React.FC<ValenciaSeoSectionsProps> = ({
           </a>
 
           <a
-            href={buildWhatsAppUrl({})}
+            href={buildWhatsAppUrl({ language })}
             target="_blank"
             rel="noopener noreferrer"
             className="inline-flex items-center justify-center gap-2 px-5 py-3.5 rounded-2xl bg-[#25D366]/15 hover:bg-[#25D366]/25 border border-[#25D366]/35 text-emerald-200 text-sm font-semibold transition-colors whitespace-nowrap"

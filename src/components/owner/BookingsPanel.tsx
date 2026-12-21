@@ -351,6 +351,7 @@ export const BookingsPanel: React.FC<BookingsPanelProps> = ({
                             destination: b.destination,
                             date: b.outboundDate,
                             passengers: b.passengers,
+                            language: b.language || 'es',
                           })}
                           target="_blank"
                           rel="noopener noreferrer"

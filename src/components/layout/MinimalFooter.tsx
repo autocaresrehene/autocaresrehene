@@ -101,7 +101,7 @@ export const MinimalFooter: React.FC<MinimalFooterProps> = ({
                 <span>info@autocaresrehene.com</span>
               </a>
               <a
-                href={buildWhatsAppUrl({})}
+                href={buildWhatsAppUrl({ language })}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="inline-flex items-center gap-1.5 hover:text-white transition-colors whitespace-nowrap"
@@ -165,7 +165,7 @@ export const MinimalFooter: React.FC<MinimalFooterProps> = ({
 
       {showFloatingWhatsApp && (
         <a
-          href={buildWhatsAppUrl({})}
+          href={buildWhatsAppUrl({ language })}
           target="_blank"
           rel="noopener noreferrer"
           aria-label="Contact AUTOCARES REHENE on WhatsApp"

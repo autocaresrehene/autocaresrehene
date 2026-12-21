@@ -27,7 +27,7 @@ export const customers = mysqlTable('customers', {
   email: varchar('email', { length: 255 }).notNull().unique(),
   phone: varchar('phone', { length: 50 }).notNull(),
   companyName: varchar('company_name', { length: 255 }),
-  preferredLanguage: varchar('preferred_language', { length: 10 }).notNull().default('en'),
+  preferredLanguage: varchar('preferred_language', { length: 10 }).notNull().default('es'),
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().onUpdateNow().notNull(),
 });
@@ -126,7 +126,7 @@ export const bookings = mysqlTable('bookings', {
   currency: varchar('currency', { length: 10 }).notNull().default('EUR'),
   status: varchar('status', { length: 50 }).notNull().default('new'),
   comments: text('comments'),
-  language: varchar('language', { length: 10 }).notNull().default('en'),
+  language: varchar('language', { length: 10 }).notNull().default('es'),
   routePolyline: text('route_polyline'),
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().onUpdateNow().notNull(),
@@ -140,7 +140,7 @@ export const quotations = mysqlTable('quotations', {
   snapshot: text('snapshot').notNull(), // JSON object string
   totalAmount: decimal('total_amount', { precision: 10, scale: 2 }).notNull(),
   currency: varchar('currency', { length: 10 }).notNull().default('EUR'),
-  language: varchar('language', { length: 10 }).notNull().default('en'),
+  language: varchar('language', { length: 10 }).notNull().default('es'),
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().onUpdateNow().notNull(),
 });

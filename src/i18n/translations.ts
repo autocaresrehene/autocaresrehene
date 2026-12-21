@@ -1,19 +1,15 @@
 import type { BookingStatus, Language } from '../types/booking';
 
 export const SUPPORTED_LANGUAGES: { code: Language; label: string; native: string }[] = [
+  { code: 'es', label: 'ES', native: 'Español' },
   { code: 'en', label: 'EN', native: 'English' },
   { code: 'fr', label: 'FR', native: 'Français' },
-  { code: 'es', label: 'ES', native: 'Español' },
 ];
 
 export function detectInitialLanguage(): Language {
   if (typeof window !== 'undefined') {
     const saved = window.localStorage.getItem('ar_lang');
-    if (saved === 'en' || saved === 'fr' || saved === 'es') return saved;
-    const browserLang = (navigator.language || 'en').slice(0, 2).toLowerCase();
-    if (browserLang === 'fr' || browserLang === 'es' || browserLang === 'en') {
-      return browserLang;
-    }
+    if (saved === 'es' || saved === 'en' || saved === 'fr') return saved;
   }
   return 'es';
 }
