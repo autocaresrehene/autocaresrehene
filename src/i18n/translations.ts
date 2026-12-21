@@ -402,7 +402,7 @@ export const translations = {
       baseTransport: 'Prix de Transport de Base',
       downtimeLine: 'Frais d’Immobilisation du Véhicule',
       tourPackageLine: 'Forfait Fixe Visite de Valence',
-      totalAmount: 'Montant Total du Devis (TVA Incluse)',
+      totalAmount: 'Montant Total du Devis (IVA incluido)',
       pdfPreviewTitle: 'Aperçu PDF Intégré du Devis',
       openInNewTab: 'Ouvrir le PDF en plein écran',
       notFound: 'Devis introuvable',

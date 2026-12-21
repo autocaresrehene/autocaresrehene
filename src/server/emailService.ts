@@ -176,7 +176,7 @@ const EMAIL_COPY: Record<Language, EmailCopy> = {
     subtotalExVatLabel: 'Sous-total (HT)',
     vatLabel: (pct) => `TVA (${pct}%)`,
     totalLabel: 'Montant total',
-    vatIncludedNote: 'TVA incluse · Sous réserve de disponibilité',
+    vatIncludedNote: 'IVA incluido · Sous réserve de disponibilité',
     ctaHeading: 'Pour confirmer ou modifier votre réservation, répondez à cet email ou contactez-nous sur WhatsApp :',
     ctaButton: 'Contacter sur WhatsApp',
     validityNote: 'Validité du devis : 14 jours à compter de la date d’émission.',

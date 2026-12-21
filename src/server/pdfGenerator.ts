@@ -198,17 +198,17 @@ const PDF_LABELS: Record<Language, PdfLabelSet> = {
     tollsLine: 'Péages et Stationnement',
     subtotalExVatLine: 'Sous-total (HT)',
     vatLine: (pct) => `TVA (${pct}%)`,
-    totalAmountInclVat: 'MONTANT TOTAL DU DEVIS (TVA Incluse)',
-    totalAmountExVat: 'MONTANT TOTAL DU DEVIS (TVA Incluse)',
+    totalAmountInclVat: 'MONTANT TOTAL DU DEVIS (IVA incluido)',
+    totalAmountExVat: 'MONTANT TOTAL DU DEVIS (IVA incluido)',
     tripTypeNames: {
       one_way: 'Transfert Privé Aller Simple',
       return: 'Location d’Autocar Aller-Retour',
       valencia_tour: 'Visite de Valence',
     },
     footerNoteInclVat:
-      'Tous les tarifs sont exprimés en Euros (EUR) et incluent l’autocar privé avec chauffeur professionnel (TVA incluse). Confirmation sous réserve de disponibilité lors de la validation.',
+      'Tous les tarifs sont exprimés en Euros (EUR) et incluent l’autocar privé avec chauffeur professionnel (IVA incluido). Confirmation sous réserve de disponibilité lors de la validation.',
     footerNoteExVat:
-      'Tous les tarifs sont exprimés en Euros (EUR) et incluent l’autocar privé avec chauffeur professionnel (TVA incluse). Confirmation sous réserve de disponibilité lors de la validation.',
+      'Tous les tarifs sont exprimés en Euros (EUR) et incluent l’autocar privé avec chauffeur professionnel (IVA incluido). Confirmation sous réserve de disponibilité lors de la validation.',
     contactLine:
       'AUTOCARES REHENE  |  WhatsApp : +34 692 38 01 85  |  Tél : +34 692 38 01 85  |  info@autocaresrehene.com',
     idleDaysSuffix: 'jour(s) immo.',
