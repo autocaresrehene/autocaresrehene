@@ -315,6 +315,76 @@ export function ensureMysqlSchemaReady(): Promise<void> {
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
       `);
 
+      await pool.query(`
+        CREATE TABLE IF NOT EXISTS \`payments\` (
+          \`id\` INT NOT NULL AUTO_INCREMENT,
+          \`booking_id\` INT NOT NULL,
+          \`customer_id\` INT NOT NULL,
+          \`booking_reference\` VARCHAR(50) NOT NULL,
+          \`stripe_customer_id\` VARCHAR(255) DEFAULT NULL,
+          \`stripe_session_id\` VARCHAR(255) DEFAULT NULL,
+          \`stripe_payment_intent_id\` VARCHAR(255) DEFAULT NULL,
+          \`transaction_id\` VARCHAR(255) DEFAULT NULL,
+          \`amount_cents\` INT NOT NULL,
+          \`amount\` DECIMAL(10, 2) NOT NULL,
+          \`refunded_amount\` DECIMAL(10, 2) NOT NULL DEFAULT 0.00,
+          \`currency\` VARCHAR(10) NOT NULL DEFAULT 'EUR',
+          \`status\` VARCHAR(30) NOT NULL DEFAULT 'pending',
+          \`payment_method_type\` VARCHAR(60) DEFAULT NULL,
+          \`card_brand\` VARCHAR(40) DEFAULT NULL,
+          \`card_last4\` VARCHAR(4) DEFAULT NULL,
+          \`failure_reason\` TEXT DEFAULT NULL,
+          \`receipt_url\` TEXT DEFAULT NULL,
+          \`billing_name\` VARCHAR(255) DEFAULT NULL,
+          \`billing_email\` VARCHAR(255) DEFAULT NULL,
+          \`billing_address\` TEXT DEFAULT NULL,
+          \`idempotency_key\` VARCHAR(255) DEFAULT NULL,
+          \`last_webhook_event_id\` VARCHAR(255) DEFAULT NULL,
+          \`completed_at\` TIMESTAMP NULL DEFAULT NULL,
+          \`created_at\` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          \`updated_at\` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+          PRIMARY KEY (\`id\`),
+          UNIQUE KEY \`payments_stripe_session_unique\` (\`stripe_session_id\`),
+          KEY \`idx_payments_booking_id\` (\`booking_id\`),
+          KEY \`idx_payments_reference\` (\`booking_reference\`),
+          KEY \`idx_payments_pi\` (\`stripe_payment_intent_id\`),
+          KEY \`idx_payments_status\` (\`status\`),
+          CONSTRAINT \`fk_payments_booking\` FOREIGN KEY (\`booking_id\`) REFERENCES \`bookings\` (\`id\`) ON DELETE CASCADE,
+          CONSTRAINT \`fk_payments_customer\` FOREIGN KEY (\`customer_id\`) REFERENCES \`customers\` (\`id\`)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+      `);
+
+      await pool.query(`
+        CREATE TABLE IF NOT EXISTS \`payment_refunds\` (
+          \`id\` INT NOT NULL AUTO_INCREMENT,
+          \`payment_id\` INT NOT NULL,
+          \`booking_id\` INT NOT NULL,
+          \`stripe_refund_id\` VARCHAR(255) NOT NULL,
+          \`amount\` DECIMAL(10, 2) NOT NULL,
+          \`currency\` VARCHAR(10) NOT NULL DEFAULT 'EUR',
+          \`reason\` TEXT DEFAULT NULL,
+          \`status\` VARCHAR(30) NOT NULL DEFAULT 'succeeded',
+          \`created_by_email\` VARCHAR(255) DEFAULT NULL,
+          \`created_at\` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          PRIMARY KEY (\`id\`),
+          UNIQUE KEY \`payment_refunds_stripe_id_unique\` (\`stripe_refund_id\`),
+          KEY \`idx_payment_refunds_payment_id\` (\`payment_id\`),
+          CONSTRAINT \`fk_refunds_payment\` FOREIGN KEY (\`payment_id\`) REFERENCES \`payments\` (\`id\`) ON DELETE CASCADE,
+          CONSTRAINT \`fk_refunds_booking\` FOREIGN KEY (\`booking_id\`) REFERENCES \`bookings\` (\`id\`) ON DELETE CASCADE
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+      `);
+
+      await pool.query(`
+        CREATE TABLE IF NOT EXISTS \`stripe_webhook_events\` (
+          \`id\` INT NOT NULL AUTO_INCREMENT,
+          \`event_id\` VARCHAR(255) NOT NULL,
+          \`event_type\` VARCHAR(120) NOT NULL,
+          \`processed_at\` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          PRIMARY KEY (\`id\`),
+          UNIQUE KEY \`stripe_webhook_event_id_unique\` (\`event_id\`)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+      `);
+
       // Forward-migrate older Hostinger MySQL databases missing newer columns
       await ensureColumnExists(pool, 'bookings', 'wheelchair_count', 'INT NOT NULL DEFAULT 0');
       await ensureColumnExists(pool, 'bookings', 'extra_suitcase_count', 'INT NOT NULL DEFAULT 0');
@@ -371,6 +441,7 @@ export function ensureMysqlSchemaReady(): Promise<void> {
       await ensureColumnExists(pool, 'bookings', 'deadhead_km', 'DECIMAL(10, 2) NOT NULL DEFAULT 0.00');
       await ensureColumnExists(pool, 'bookings', 'deadhead_duration_hours', 'DECIMAL(10, 2) NOT NULL DEFAULT 0.00');
       await ensureColumnExists(pool, 'bookings', 'deadhead_charge', 'DECIMAL(10, 2) NOT NULL DEFAULT 0.00');
+      await ensureColumnExists(pool, 'bookings', 'payment_status', "VARCHAR(30) NOT NULL DEFAULT 'unpaid'");
 
       // Helpful query indexes for dashboard & availability checks
       await ensureIndexExists(pool, 'bookings', 'idx_bookings_customer_id', '`customer_id`');
@@ -466,3 +537,6 @@ export const bookings = mysqlSchema.bookings;
 export const quotations = mysqlSchema.quotations;
 export const vehicleAvailability = mysqlSchema.vehicleAvailability;
 export const emailLogs = mysqlSchema.emailLogs;
+export const payments = mysqlSchema.payments;
+export const paymentRefunds = mysqlSchema.paymentRefunds;
+export const stripeWebhookEvents = mysqlSchema.stripeWebhookEvents;

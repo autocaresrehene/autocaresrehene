@@ -14,6 +14,16 @@ export type ObservatorioTier = 'over_55' | '39_55' | '26_38' | '10_25' | 'custom
 
 export type ObservatorioScenario = 'bajo' | 'media' | 'alto' | 'custom';
 
+export type PaymentStatus =
+  | 'unpaid'
+  | 'pending'
+  | 'processing'
+  | 'paid'
+  | 'failed'
+  | 'cancelled'
+  | 'refunded'
+  | 'partially_refunded';
+
 export type BookingStatus =
   | 'new'
   | 'pending'
@@ -149,6 +159,8 @@ export interface QuotationSnapshot {
   currency: string;
   customer: CustomerInfo;
   comments: string | null;
+  status?: BookingStatus;
+  paymentStatus?: PaymentStatus;
   language: Language;
 }
 
@@ -203,6 +215,7 @@ export interface BookingRecord {
   totalAmount: number;
   currency: string;
   status: BookingStatus;
+  paymentStatus?: PaymentStatus;
   comments: string | null;
   language: Language;
   routePolyline: string | null;
@@ -222,6 +235,58 @@ export interface EmailLogRecord {
   status: 'sent' | 'queued_no_smtp' | 'failed';
   errorMessage: string | null;
   sentAt: string;
+}
+
+export interface PaymentRefundRecord {
+  id: number;
+  paymentId: number;
+  bookingId: number;
+  stripeRefundId: string;
+  amount: number;
+  currency: string;
+  reason: string | null;
+  status: string;
+  createdByEmail: string | null;
+  createdAt: string;
+}
+
+export interface PaymentRecord {
+  id: number;
+  bookingId: number;
+  customerId: number;
+  bookingReference: string;
+  stripeCustomerId: string | null;
+  stripeSessionId: string | null;
+  stripePaymentIntentId: string | null;
+  transactionId: string | null;
+  amount: number;
+  refundedAmount: number;
+  currency: string;
+  status: PaymentStatus;
+  paymentMethodType: string | null;
+  cardBrand: string | null;
+  cardLast4: string | null;
+  failureReason: string | null;
+  receiptUrl: string | null;
+  billingName: string | null;
+  billingEmail: string | null;
+  billingAddress: string | null;
+  createdAt: string;
+  completedAt: string | null;
+  updatedAt: string;
+  customerName?: string | null;
+  customerEmail?: string | null;
+  customerPhone?: string | null;
+  refunds?: PaymentRefundRecord[];
+}
+
+export interface PaymentSummaryForPdf {
+  status: PaymentStatus;
+  transactionId: string | null;
+  paymentMethodLabel: string | null;
+  paidAt: string | null;
+  amountPaid: number;
+  refundedAmount: number;
 }
 
 export interface RouteEndpoint {

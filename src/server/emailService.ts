@@ -512,3 +512,262 @@ export async function sendQuotationEmail(
     };
   }
 }
+
+function createSmtpTransport() {
+  const host = process.env['SMTP_HOST']?.trim();
+  const user = process.env['SMTP_USER']?.trim();
+  const pass = process.env['SMTP_PASS'];
+  const port = Number(process.env['SMTP_PORT'] || 587);
+  const secure = process.env['SMTP_SECURE'] === 'true';
+  const from = process.env['SMTP_FROM']?.trim() || 'AUTOCARES REHENE <info@autocaresrehene.com>';
+  if (!host || !user || !pass) {
+    return null;
+  }
+  return {
+    from,
+    transporter: nodemailer.createTransport({
+      host,
+      port,
+      secure,
+      auth: { user, pass },
+      connectionTimeout: 10_000,
+      greetingTimeout: 10_000,
+      socketTimeout: 15_000,
+    }),
+  };
+}
+
+function wrapBrandedEmail(lang: Language, badge: string, title: string, accentHex: string, bodyHtml: string): string {
+  const fontStack = `'Poppins', -apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif`;
+  const footerContact =
+    lang === 'fr'
+      ? 'AUTOCARES REHENE · WhatsApp / Tél : +34 692 38 01 85 · info@autocaresrehene.com'
+      : 'AUTOCARES REHENE · WhatsApp / Tel: +34 692 38 01 85 · info@autocaresrehene.com';
+  return `<!doctype html>
+<html lang="${lang}">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+</head>
+<body style="margin:0;padding:0;background-color:#F4F5F7;font-family:${fontStack};color:#111827;">
+  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="background-color:#F4F5F7;padding:28px 14px;">
+    <tr>
+      <td align="center">
+        <table role="presentation" width="600" cellspacing="0" cellpadding="0" border="0" style="max-width:600px;width:100%;background-color:#FFFFFF;border-radius:16px;overflow:hidden;border:1px solid #E5E7EB;font-family:${fontStack};">
+          <tr><td style="height:5px;background-color:${accentHex};font-size:0;line-height:0;">&nbsp;</td></tr>
+          <tr>
+            <td style="background-color:#0D0D0F;padding:24px 28px;">
+              <div style="font-size:20px;font-weight:800;color:#FFFFFF;letter-spacing:0.5px;">AUTOCARES <span style="color:#FF5C00;">REHENE</span></div>
+              <div style="margin-top:6px;font-size:11px;font-weight:700;letter-spacing:1px;color:${accentHex};text-transform:uppercase;">${escapeHtml(badge)}</div>
+              <div style="margin-top:4px;font-size:16px;font-weight:700;color:#F9FAFB;">${escapeHtml(title)}</div>
+            </td>
+          </tr>
+          <tr><td style="padding:26px 28px;font-family:${fontStack};">${bodyHtml}</td></tr>
+          <tr>
+            <td style="padding:14px 24px;background-color:#F8F9FB;border-top:1px solid #E5E7EB;text-align:center;font-size:11px;color:#4B5563;">
+              ${escapeHtml(footerContact)}
+            </td>
+          </tr>
+        </table>
+      </td>
+    </tr>
+  </table>
+</body>
+</html>`;
+}
+
+export async function sendPaymentReceiptEmail(
+  recipientEmail: string,
+  snapshot: QuotationSnapshot,
+  pdfBuffer: Buffer,
+  options: {
+    ownerCopyEmail?: string | null;
+    transactionId: string;
+    amountPaid: number;
+    paidAtIso: string;
+    paymentMethodLabel?: string | null;
+    receiptUrl?: string | null;
+  }
+): Promise<EmailSendResult> {
+  const smtp = createSmtpTransport();
+  const normalizedRecipient = recipientEmail.trim().toLowerCase();
+  const rawOwnerCopy = options.ownerCopyEmail?.trim().toLowerCase() || null;
+  const ccRecipient =
+    rawOwnerCopy && rawOwnerCopy !== normalizedRecipient ? rawOwnerCopy : undefined;
+  const lang = normalizeLanguage(snapshot.language);
+
+  if (!smtp) {
+    return {
+      status: 'queued_no_smtp',
+      ownerCopyEmail: rawOwnerCopy,
+      errorMessage: 'SMTP not configured.',
+    };
+  }
+
+  const subject =
+    lang === 'en'
+      ? `Payment Received & Booking Confirmed — ${snapshot.reference}`
+      : lang === 'fr'
+        ? `Paiement reçu et réservation confirmée — ${snapshot.reference}`
+        : `Pago recibido y reserva confirmada — ${snapshot.reference}`;
+
+  const msg =
+    lang === 'en'
+      ? `Thank you for booking with AUTOCARES REHENE. Your payment has been successfully received and your booking is confirmed.`
+      : lang === 'fr'
+        ? `Merci d’avoir réservé avec AUTOCARES REHENE. Votre paiement a bien été reçu et votre réservation est confirmée.`
+        : `Gracias por reservar con AUTOCARES REHENE. Su pago se ha recibido correctamente y su reserva está confirmada.`;
+
+  const bodyHtml = `
+    <p style="margin:0 0 12px 0;font-size:15px;font-weight:700;color:#0D0D0F;">${escapeHtml(EMAIL_COPY[lang].greeting(snapshot.customer.fullName))}</p>
+    <p style="margin:0 0 18px 0;font-size:14px;line-height:1.6;color:#374151;">${escapeHtml(msg)}</p>
+    <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="background:#ECFDF5;border:1px solid #A7F3D0;border-radius:12px;margin-bottom:18px;">
+      <tr>
+        <td style="padding:16px 18px;font-size:13px;color:#065F46;">
+          <div><strong>${escapeHtml(snapshot.reference)}</strong> · ${escapeHtml(options.transactionId)}</div>
+          <div style="margin-top:6px;font-size:20px;font-weight:800;color:#047857;">${escapeHtml(fmtEur(options.amountPaid))}</div>
+          ${options.paymentMethodLabel ? `<div style="margin-top:4px;font-size:12px;">${escapeHtml(options.paymentMethodLabel)}</div>` : ''}
+          <div style="margin-top:4px;font-size:11px;">${escapeHtml(formatDateDDMMYYYY(options.paidAtIso.slice(0, 10)))}</div>
+        </td>
+      </tr>
+    </table>
+    <p style="margin:0;font-size:13px;color:#4B5563;">${escapeHtml(snapshot.departureLocation)}${snapshot.destination ? ` → ${escapeHtml(snapshot.destination)}` : ''}<br/>${escapeHtml(formatDateDDMMYYYY(snapshot.outboundDate))} ${escapeHtml(snapshot.outboundTime)} · ${escapeHtml(snapshot.vehicleName)}</p>
+  `;
+
+  try {
+    await smtp.transporter.sendMail({
+      from: smtp.from,
+      to: normalizedRecipient,
+      cc: ccRecipient,
+      replyTo: rawOwnerCopy || undefined,
+      subject,
+      text: `${msg}\n\nRef: ${snapshot.reference}\nTransaction: ${options.transactionId}\nAmount Paid: ${fmtEur(options.amountPaid)}\nRoute: ${snapshot.departureLocation} -> ${snapshot.destination}\nDate: ${snapshot.outboundDate} ${snapshot.outboundTime}`,
+      html: wrapBrandedEmail(lang, lang === 'es' ? 'PAGO CONFIRMADO' : lang === 'fr' ? 'PAIEMENT CONFIRMÉ' : 'PAYMENT CONFIRMED', snapshot.reference, '#10B981', bodyHtml),
+      attachments: [
+        {
+          filename: `AUTOCARES-REHENE-Confirmation-${sanitizeRefForFilename(snapshot.reference)}.pdf`,
+          content: pdfBuffer,
+          contentType: 'application/pdf',
+        },
+      ],
+    });
+    return { status: 'sent', ownerCopyEmail: rawOwnerCopy };
+  } catch (err) {
+    console.error('[email] Receipt send failed:', err);
+    return { status: 'failed', ownerCopyEmail: rawOwnerCopy, errorMessage: err instanceof Error ? err.message : 'SMTP error' };
+  }
+}
+
+export async function sendPaymentFailedEmail(
+  recipientEmail: string,
+  snapshot: QuotationSnapshot,
+  options: {
+    ownerCopyEmail?: string | null;
+    amount: number;
+    failureReason?: string | null;
+    retryUrl: string;
+  }
+): Promise<EmailSendResult> {
+  const smtp = createSmtpTransport();
+  const normalizedRecipient = recipientEmail.trim().toLowerCase();
+  const rawOwnerCopy = options.ownerCopyEmail?.trim().toLowerCase() || null;
+  const lang = normalizeLanguage(snapshot.language);
+
+  if (!smtp) return { status: 'queued_no_smtp', ownerCopyEmail: rawOwnerCopy };
+
+  const subject =
+    lang === 'en'
+      ? `Payment Failed — Retry Booking ${snapshot.reference}`
+      : lang === 'fr'
+        ? `Échec du paiement — Réessayer ${snapshot.reference}`
+        : `Pago no completado — Reintentar reserva ${snapshot.reference}`;
+
+  const retryLabel =
+    lang === 'en' ? 'Retry Payment' : lang === 'fr' ? 'Réessayer le paiement' : 'Reintentar pago';
+  const desc =
+    lang === 'en'
+      ? `We could not complete your payment of ${fmtEur(options.amount)} for booking ${snapshot.reference}. Your quotation is still saved — click below to retry securely without creating a new booking.`
+      : lang === 'fr'
+        ? `Votre paiement de ${fmtEur(options.amount)} pour la réservation ${snapshot.reference} n'a pas abouti. Votre devis reste enregistré — cliquez ci-dessous pour réessayer.`
+        : `No se pudo completar su pago de ${fmtEur(options.amount)} para la reserva ${snapshot.reference}. Su presupuesto sigue guardado — puede reintentar el pago de forma segura sin crear una nueva reserva.`;
+
+  const bodyHtml = `
+    <p style="margin:0 0 12px 0;font-size:15px;font-weight:700;color:#0D0D0F;">${escapeHtml(EMAIL_COPY[lang].greeting(snapshot.customer.fullName))}</p>
+    <p style="margin:0 0 14px 0;font-size:14px;line-height:1.6;color:#374151;">${escapeHtml(desc)}</p>
+    ${options.failureReason ? `<p style="margin:0 0 18px 0;padding:12px 14px;background:#FEF2F2;border:1px solid #FECACA;border-radius:10px;font-size:12px;color:#991B1B;">${escapeHtml(options.failureReason)}</p>` : ''}
+    <table role="presentation" cellspacing="0" cellpadding="0" border="0" align="center" style="margin:18px auto 0 auto;">
+      <tr><td style="border-radius:10px;background-color:#FF5C00;"><a href="${escapeHtml(options.retryUrl)}" style="display:inline-block;padding:12px 24px;font-size:14px;font-weight:700;color:#FFFFFF;text-decoration:none;">${escapeHtml(retryLabel)}</a></td></tr>
+    </table>
+  `;
+
+  try {
+    await smtp.transporter.sendMail({
+      from: smtp.from,
+      to: normalizedRecipient,
+      cc: rawOwnerCopy && rawOwnerCopy !== normalizedRecipient ? rawOwnerCopy : undefined,
+      subject,
+      text: `${desc}\n\nRetry: ${options.retryUrl}`,
+      html: wrapBrandedEmail(lang, lang === 'es' ? 'PAGO NO COMPLETADO' : lang === 'fr' ? 'PAIEMENT ÉCHOUÉ' : 'PAYMENT FAILED', snapshot.reference, '#EF4444', bodyHtml),
+    });
+    return { status: 'sent', ownerCopyEmail: rawOwnerCopy };
+  } catch (err) {
+    console.error('[email] Failure notice error:', err);
+    return { status: 'failed', ownerCopyEmail: rawOwnerCopy, errorMessage: err instanceof Error ? err.message : 'SMTP error' };
+  }
+}
+
+export async function sendRefundConfirmationEmail(
+  recipientEmail: string,
+  snapshot: QuotationSnapshot,
+  options: {
+    ownerCopyEmail?: string | null;
+    refundId: string;
+    refundAmount: number;
+    totalPaid: number;
+    isFullRefund: boolean;
+    reason?: string | null;
+  }
+): Promise<EmailSendResult> {
+  const smtp = createSmtpTransport();
+  const normalizedRecipient = recipientEmail.trim().toLowerCase();
+  const rawOwnerCopy = options.ownerCopyEmail?.trim().toLowerCase() || null;
+  const lang = normalizeLanguage(snapshot.language);
+
+  if (!smtp) return { status: 'queued_no_smtp', ownerCopyEmail: rawOwnerCopy };
+
+  const subject =
+    lang === 'en'
+      ? `Refund Processed — ${snapshot.reference}`
+      : lang === 'fr'
+        ? `Remboursement effectué — ${snapshot.reference}`
+        : `Reembolso procesado — ${snapshot.reference}`;
+
+  const desc =
+    lang === 'en'
+      ? `A ${options.isFullRefund ? 'full' : 'partial'} refund of ${fmtEur(options.refundAmount)} has been issued for booking ${snapshot.reference} (Refund ID: ${options.refundId}). Funds usually appear within 5–10 business days.`
+      : lang === 'fr'
+        ? `Un remboursement ${options.isFullRefund ? 'intégral' : 'partiel'} de ${fmtEur(options.refundAmount)} a été effectué pour la réservation ${snapshot.reference} (ID : ${options.refundId}).`
+        : `Se ha emitido un reembolso ${options.isFullRefund ? 'total' : 'parcial'} de ${fmtEur(options.refundAmount)} para la reserva ${snapshot.reference} (ID: ${options.refundId}). El importe suele reflejarse en 5–10 días laborables.`;
+
+  const bodyHtml = `
+    <p style="margin:0 0 12px 0;font-size:15px;font-weight:700;color:#0D0D0F;">${escapeHtml(EMAIL_COPY[lang].greeting(snapshot.customer.fullName))}</p>
+    <p style="margin:0 0 16px 0;font-size:14px;line-height:1.6;color:#374151;">${escapeHtml(desc)}</p>
+    ${options.reason ? `<p style="margin:0;font-size:12px;color:#6B7280;">${escapeHtml(options.reason)}</p>` : ''}
+  `;
+
+  try {
+    await smtp.transporter.sendMail({
+      from: smtp.from,
+      to: normalizedRecipient,
+      cc: rawOwnerCopy && rawOwnerCopy !== normalizedRecipient ? rawOwnerCopy : undefined,
+      subject,
+      text: desc,
+      html: wrapBrandedEmail(lang, lang === 'es' ? 'REEMBOLSO CONFIRMADO' : lang === 'fr' ? 'REMBOURSEMENT' : 'REFUND PROCESSED', snapshot.reference, '#3B82F6', bodyHtml),
+    });
+    return { status: 'sent', ownerCopyEmail: rawOwnerCopy };
+  } catch (err) {
+    console.error('[email] Refund notice error:', err);
+    return { status: 'failed', ownerCopyEmail: rawOwnerCopy, errorMessage: err instanceof Error ? err.message : 'SMTP error' };
+  }
+}

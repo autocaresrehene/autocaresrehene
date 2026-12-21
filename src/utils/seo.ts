@@ -162,6 +162,9 @@ export function buildRobotsTxt(baseUrl: string): string {
     'Disallow: /owner',
     'Disallow: /owner/',
     'Disallow: /api/',
+    'Disallow: /checkout',
+    'Disallow: /payment-',
+    'Disallow: /booking-confirmation',
     '',
     `Sitemap: ${origin}/sitemap.xml`,
     '',
@@ -195,9 +198,43 @@ ${entries}
 
 export function buildSeoMetadata(
   language: Language,
-  view: 'booking' | 'quotation' | 'owner',
+  view:
+    | 'booking'
+    | 'quotation'
+    | 'owner'
+    | 'checkout'
+    | 'payment-processing'
+    | 'payment-success'
+    | 'payment-failed'
+    | 'payment-cancelled'
+    | 'payment-pending'
+    | 'booking-confirmation',
   reference?: string
 ): { title: string; description: string; robots: string } {
+  if (
+    view === 'checkout' ||
+    view === 'payment-processing' ||
+    view === 'payment-success' ||
+    view === 'payment-failed' ||
+    view === 'payment-cancelled' ||
+    view === 'payment-pending' ||
+    view === 'booking-confirmation'
+  ) {
+    const labelMap = {
+      checkout: language === 'es' ? 'Pago seguro' : language === 'fr' ? 'Paiement sécurisé' : 'Secure Checkout',
+      'payment-processing': language === 'es' ? 'Procesando pago' : language === 'fr' ? 'Paiement en cours' : 'Processing Payment',
+      'payment-success': language === 'es' ? 'Pago confirmado' : language === 'fr' ? 'Paiement confirmé' : 'Payment Successful',
+      'payment-failed': language === 'es' ? 'Pago fallido' : language === 'fr' ? 'Paiement échoué' : 'Payment Failed',
+      'payment-cancelled': language === 'es' ? 'Pago cancelado' : language === 'fr' ? 'Paiement annulé' : 'Payment Cancelled',
+      'payment-pending': language === 'es' ? 'Pago pendiente' : language === 'fr' ? 'Paiement en attente' : 'Payment Pending',
+      'booking-confirmation': language === 'es' ? 'Confirmación de reserva' : language === 'fr' ? 'Confirmation de réservation' : 'Booking Confirmation',
+    };
+    return {
+      title: `${labelMap[view]}${reference ? ` ${reference}` : ''} | AUTOCARES REHENE`,
+      description: 'Secure online booking payment portal for AUTOCARES REHENE.',
+      robots: 'noindex, nofollow',
+    };
+  }
   if (view === 'owner') {
     return {
       title: 'Owner Dashboard | AUTOCARES REHENE',

@@ -140,6 +140,7 @@ export const bookings = mysqlTable('bookings', {
   totalAmount: decimal('total_amount', { precision: 10, scale: 2 }).notNull().default('0.00'),
   currency: varchar('currency', { length: 10 }).notNull().default('EUR'),
   status: varchar('status', { length: 50 }).notNull().default('new'),
+  paymentStatus: varchar('payment_status', { length: 30 }).notNull().default('unpaid'),
   comments: text('comments'),
   language: varchar('language', { length: 10 }).notNull().default('es'),
   routePolyline: text('route_polyline'),
@@ -182,6 +183,55 @@ export const emailLogs = mysqlTable('email_logs', {
   sentAt: timestamp('sent_at').defaultNow().notNull(),
 });
 
+export const payments = mysqlTable('payments', {
+  id: serial('id').primaryKey(),
+  bookingId: int('booking_id').notNull(),
+  customerId: int('customer_id').notNull(),
+  bookingReference: varchar('booking_reference', { length: 50 }).notNull(),
+  stripeCustomerId: varchar('stripe_customer_id', { length: 255 }),
+  stripeSessionId: varchar('stripe_session_id', { length: 255 }).unique(),
+  stripePaymentIntentId: varchar('stripe_payment_intent_id', { length: 255 }),
+  transactionId: varchar('transaction_id', { length: 255 }),
+  amountCents: int('amount_cents').notNull(),
+  amount: decimal('amount', { precision: 10, scale: 2 }).notNull(),
+  refundedAmount: decimal('refunded_amount', { precision: 10, scale: 2 }).notNull().default('0.00'),
+  currency: varchar('currency', { length: 10 }).notNull().default('EUR'),
+  status: varchar('status', { length: 30 }).notNull().default('pending'),
+  paymentMethodType: varchar('payment_method_type', { length: 60 }),
+  cardBrand: varchar('card_brand', { length: 40 }),
+  cardLast4: varchar('card_last4', { length: 4 }),
+  failureReason: text('failure_reason'),
+  receiptUrl: text('receipt_url'),
+  billingName: varchar('billing_name', { length: 255 }),
+  billingEmail: varchar('billing_email', { length: 255 }),
+  billingAddress: text('billing_address'),
+  idempotencyKey: varchar('idempotency_key', { length: 255 }),
+  lastWebhookEventId: varchar('last_webhook_event_id', { length: 255 }),
+  completedAt: timestamp('completed_at'),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+  updatedAt: timestamp('updated_at').defaultNow().onUpdateNow().notNull(),
+});
+
+export const paymentRefunds = mysqlTable('payment_refunds', {
+  id: serial('id').primaryKey(),
+  paymentId: int('payment_id').notNull(),
+  bookingId: int('booking_id').notNull(),
+  stripeRefundId: varchar('stripe_refund_id', { length: 255 }).notNull().unique(),
+  amount: decimal('amount', { precision: 10, scale: 2 }).notNull(),
+  currency: varchar('currency', { length: 10 }).notNull().default('EUR'),
+  reason: text('reason'),
+  status: varchar('status', { length: 30 }).notNull().default('succeeded'),
+  createdByEmail: varchar('created_by_email', { length: 255 }),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+export const stripeWebhookEvents = mysqlTable('stripe_webhook_events', {
+  id: serial('id').primaryKey(),
+  eventId: varchar('event_id', { length: 255 }).notNull().unique(),
+  eventType: varchar('event_type', { length: 120 }).notNull(),
+  processedAt: timestamp('processed_at').defaultNow().notNull(),
+});
+
 export type UserRow = typeof users.$inferSelect;
 export type CustomerRow = typeof customers.$inferSelect;
 export type VehicleRow = typeof vehicles.$inferSelect;
@@ -190,3 +240,5 @@ export type BookingRow = typeof bookings.$inferSelect;
 export type QuotationRow = typeof quotations.$inferSelect;
 export type VehicleAvailabilityRow = typeof vehicleAvailability.$inferSelect;
 export type EmailLogRow = typeof emailLogs.$inferSelect;
+export type PaymentRow = typeof payments.$inferSelect;
+export type PaymentRefundRow = typeof paymentRefunds.$inferSelect;

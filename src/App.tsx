@@ -16,16 +16,56 @@ import { buildSeoMetadata, buildStructuredDataGraph } from './utils/seo';
 
 import { OwnerDashboard } from './components/owner/OwnerDashboard';
 import { QuotationResultsView } from './components/quotation/QuotationResultsView';
+import { CheckoutPage } from './components/payments/CheckoutPage';
+import {
+  BookingConfirmationPage,
+  PaymentCancelledPage,
+  PaymentFailedPage,
+  PaymentPendingPage,
+  PaymentProcessingPage,
+  PaymentSuccessPage,
+} from './components/payments/PaymentStatusPages';
 
 type AppRoute =
   | { view: 'booking' }
   | { view: 'quotation'; reference: string }
-  | { view: 'owner' };
+  | { view: 'owner' }
+  | { view: 'checkout'; reference: string }
+  | { view: 'payment-processing' }
+  | { view: 'payment-success' }
+  | { view: 'payment-failed' }
+  | { view: 'payment-cancelled' }
+  | { view: 'payment-pending' }
+  | { view: 'booking-confirmation' };
 
-function parseRoute(pathname: string): AppRoute {
+function parseRoute(pathname: string, search = ''): AppRoute {
   const clean = pathname.replace(/\/+$/, '') || '/';
+  const params = new URLSearchParams(search);
+  const refParam = params.get('ref') || '';
+
   if (clean === '/owner' || clean.startsWith('/owner/')) {
     return { view: 'owner' };
+  }
+  if (clean === '/checkout') {
+    return { view: 'checkout', reference: refParam };
+  }
+  if (clean === '/payment-processing') {
+    return { view: 'payment-processing' };
+  }
+  if (clean === '/payment-success') {
+    return { view: 'payment-success' };
+  }
+  if (clean === '/payment-failed') {
+    return { view: 'payment-failed' };
+  }
+  if (clean === '/payment-cancelled') {
+    return { view: 'payment-cancelled' };
+  }
+  if (clean === '/payment-pending') {
+    return { view: 'payment-pending' };
+  }
+  if (clean === '/booking-confirmation') {
+    return { view: 'booking-confirmation' };
   }
   const quoteMatch = clean.match(/^\/quotation\/([^/]+)$/);
   if (quoteMatch) {
@@ -85,7 +125,10 @@ class QuotationErrorBoundary extends React.Component<
 
 export default function App() {
   const [route, setRoute] = useState<AppRoute>(() =>
-    parseRoute(typeof window !== 'undefined' ? window.location.pathname : '/')
+    parseRoute(
+      typeof window !== 'undefined' ? window.location.pathname : '/',
+      typeof window !== 'undefined' ? window.location.search : ''
+    )
   );
   const [language, setLanguage] = useState<Language>(() => detectInitialLanguage());
   const initialMapsLanguageRef = useRef<Language>(language);
@@ -124,7 +167,7 @@ export default function App() {
 
   useEffect(() => {
     const handlePopState = () => {
-      setRoute(parseRoute(window.location.pathname));
+      setRoute(parseRoute(window.location.pathname, window.location.search));
       window.scrollTo({ top: 0, behavior: 'auto' });
     };
     window.addEventListener('popstate', handlePopState);
@@ -132,10 +175,14 @@ export default function App() {
   }, []);
 
   const navigate = useCallback((path: string) => {
-    if (window.location.pathname !== path) {
+    const current = `${window.location.pathname}${window.location.search}`;
+    if (current !== path) {
       window.history.pushState({}, '', path);
     }
-    setRoute(parseRoute(path));
+    const qIdx = path.indexOf('?');
+    const pathname = qIdx >= 0 ? path.slice(0, qIdx) : path;
+    const search = qIdx >= 0 ? path.slice(qIdx) : '';
+    setRoute(parseRoute(pathname, search));
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }, []);
 
@@ -174,7 +221,7 @@ export default function App() {
     const seo = buildSeoMetadata(
       language,
       route.view,
-      route.view === 'quotation' ? route.reference : undefined
+      route.view === 'quotation' || route.view === 'checkout' ? route.reference : undefined
     );
     document.title = seo.title;
     upsertMeta('name', 'description', seo.description);
@@ -544,6 +591,34 @@ export default function App() {
     );
   }
 
+  if (route.view === 'checkout') {
+    return (
+      <CheckoutPage
+        reference={route.reference}
+        language={language}
+        onNavigate={navigate}
+      />
+    );
+  }
+  if (route.view === 'payment-processing') {
+    return <PaymentProcessingPage language={language} onNavigate={navigate} />;
+  }
+  if (route.view === 'payment-success') {
+    return <PaymentSuccessPage language={language} onNavigate={navigate} />;
+  }
+  if (route.view === 'payment-failed') {
+    return <PaymentFailedPage language={language} onNavigate={navigate} />;
+  }
+  if (route.view === 'payment-cancelled') {
+    return <PaymentCancelledPage language={language} onNavigate={navigate} />;
+  }
+  if (route.view === 'payment-pending') {
+    return <PaymentPendingPage language={language} onNavigate={navigate} />;
+  }
+  if (route.view === 'booking-confirmation') {
+    return <BookingConfirmationPage language={language} onNavigate={navigate} />;
+  }
+
   return (
     <APIProvider
       apiKey={mapsApiKey}
@@ -606,6 +681,7 @@ export default function App() {
                     language={language}
                     t={t}
                     onBookAnother={() => navigate('/')}
+                    onNavigate={navigate}
                   />
                 </Suspense>
               </QuotationErrorBoundary>

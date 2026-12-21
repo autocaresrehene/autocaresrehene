@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import PDFDocument from 'pdfkit';
-import type { Language, QuotationSnapshot } from '../types/booking.ts';
+import type { Language, PaymentSummaryForPdf, QuotationSnapshot } from '../types/booking.ts';
 
 const __moduleDir = path.dirname(fileURLToPath(import.meta.url));
 
@@ -325,7 +325,8 @@ function formatDateDDMMYYYY(dateStr?: string | null): string {
 }
 
 export async function generateQuotationPdfBuffer(
-  snapshot: QuotationSnapshot
+  snapshot: QuotationSnapshot,
+  payment?: PaymentSummaryForPdf | null
 ): Promise<Buffer> {
   const lang = normalizeLanguage(snapshot.language);
   const L = PDF_LABELS[lang];
@@ -714,28 +715,68 @@ export async function generateQuotationPdfBuffer(
     // Grand Total Bar
     y += 10;
     const totalBarY = y;
-    doc.roundedRect(32, totalBarY, contentWidth, 34, 5).fill(black);
+    const isPaidPdf = Boolean(
+      payment &&
+        (payment.status === 'paid' ||
+          payment.status === 'partially_refunded' ||
+          payment.status === 'refunded')
+    );
+    doc.roundedRect(32, totalBarY, contentWidth, 34, 5).fill(isPaidPdf ? '#065F46' : black);
     doc
       .font(fontSemiBold)
       .fontSize(9.2)
       .fillColor('#FFFFFF')
-      .text(hasVatBreakdown ? L.totalAmountInclVat : L.totalAmountExVat, 44, totalBarY + 11, {
-        width: 340,
-        lineBreak: false,
-      });
+      .text(
+        isPaidPdf
+          ? lang === 'es'
+            ? `PAGADO · ${payment?.transactionId || snapshot.reference}`
+            : lang === 'fr'
+              ? `PAYÉ · ${payment?.transactionId || snapshot.reference}`
+              : `PAID · ${payment?.transactionId || snapshot.reference}`
+          : hasVatBreakdown
+            ? L.totalAmountInclVat
+            : L.totalAmountExVat,
+        44,
+        totalBarY + 11,
+        {
+          width: 340,
+          lineBreak: false,
+        }
+      );
     doc
       .font(fontBold)
       .fontSize(12.5)
-      .fillColor(orange)
+      .fillColor(isPaidPdf ? '#A7F3D0' : orange)
       .text(fmtEur(snapshot.totalAmount), 385, totalBarY + 9, {
         width: contentWidth - 361,
         align: 'right',
         lineBreak: false,
       });
 
+    if (isPaidPdf && payment) {
+      const paidLine = [
+        payment.paymentMethodLabel || null,
+        payment.paidAt ? formatDateDDMMYYYY(payment.paidAt.slice(0, 10)) : null,
+        payment.refundedAmount > 0 ? `Refunded: ${fmtEur(payment.refundedAmount)}` : null,
+      ]
+        .filter(Boolean)
+        .join('  ·  ');
+      if (paidLine) {
+        doc
+          .font(fontSemiBold)
+          .fontSize(7.2)
+          .fillColor('#047857')
+          .text(paidLine, 32, totalBarY + 37, {
+            width: contentWidth,
+            align: 'right',
+            lineBreak: false,
+          });
+      }
+    }
+
     // Compact Cancellation & Privacy Notice — guaranteed to stay strictly on Page 1
     const footerTopLimit = doc.page.height - 56; // 785.89pt on A4 (841.89pt)
-    y = Math.min(totalBarY + 46, footerTopLimit - 135);
+    y = Math.min(totalBarY + (isPaidPdf ? 52 : 46), footerTopLimit - 135);
     const availableLegalH = Math.max(60, footerTopLimit - 10 - y);
     const isTight = availableLegalH < 120;
     const legalTitleSize = isTight ? 6.5 : 7.2;

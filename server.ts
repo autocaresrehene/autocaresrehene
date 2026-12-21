@@ -12,6 +12,8 @@ import {
   bookings,
   customers,
   emailLogs,
+  paymentRefunds,
+  payments,
   pricingSettings,
   quotations,
   users,
@@ -38,6 +40,17 @@ import {
 import { generateQuotationPdfBuffer } from './src/server/pdfGenerator.ts';
 import { sendQuotationEmail } from './src/server/emailService.ts';
 import {
+  createOrReuseCheckoutSession,
+  createOrReusePaymentIntent,
+  formatPaymentMethodLabel,
+  getLatestPaymentForBooking,
+  getStripePublicConfig,
+  issueAdminRefund,
+  mapPaymentRow,
+  processStripeWebhookEvent,
+  verifyAuthoritativePaymentStatus,
+} from './src/server/stripeService.ts';
+import {
   calculateQuotationPrice,
   generateQuotationReference,
   hasDateRangeOverlap,
@@ -53,6 +66,7 @@ import type {
   Language,
   ObservatorioScenario,
   ObservatorioTier,
+  PaymentStatus,
   PricingSettings,
   QuotationSnapshot,
   TourPackage,
@@ -303,6 +317,7 @@ function mapBookingRow(
     totalAmount: Number(b.totalAmount),
     currency: b.currency,
     status: b.status,
+    paymentStatus: (b.paymentStatus as PaymentStatus) || 'unpaid',
     comments: b.comments ?? null,
     language: (b.language as Language) || 'es',
     routePolyline: b.routePolyline ?? null,
@@ -725,6 +740,36 @@ async function startServer() {
   });
 
   app.use(compressionMiddleware);
+
+  // CRITICAL: Mount Stripe webhook with RAW body BEFORE express.json() so HMAC signature verification works.
+  app.post(
+    '/api/stripe/webhook',
+    express.raw({ type: 'application/json', limit: '2mb' }),
+    async (req, res) => {
+      try {
+        await ensureDatabaseBootstrapped();
+        const sig = req.headers['stripe-signature'];
+        const rawBody = Buffer.isBuffer(req.body)
+          ? req.body
+          : Buffer.from(typeof req.body === 'string' ? req.body : JSON.stringify(req.body || ''));
+        const result = await processStripeWebhookEvent({
+          rawBody,
+          signature: typeof sig === 'string' ? sig : undefined,
+          siteOrigin: resolveSiteOrigin(req),
+          resolveSnapshot: resolveQuotationSnapshotAndStatus,
+          resolveOwnerEmail: resolveOwnerNotificationEmail,
+        });
+        res.status(200).json(result);
+      } catch (err) {
+        const status = (err as { statusCode?: number })?.statusCode || 400;
+        console.error('[stripe/webhook] Rejected event:', err instanceof Error ? err.message : err);
+        res.status(status).json({
+          error: err instanceof Error ? err.message : 'Webhook signature verification failed.',
+        });
+      }
+    }
+  );
+
   app.use(express.json({ limit: '15mb' }));
 
   const bookingRateLimit = createRateLimiter(15 * 60 * 1000, 20);
@@ -1188,6 +1233,14 @@ async function startServer() {
       res.json({
         quotation: resolved.snapshot,
         status: resolved.status,
+        paymentStatus: (await (async () => {
+          const [bk] = await db
+            .select({ id: bookings.id, paymentStatus: bookings.paymentStatus })
+            .from(bookings)
+            .where(eq(bookings.reference, ref))
+            .limit(1);
+          return bk?.paymentStatus || 'unpaid';
+        })()),
       });
     } catch (err) {
       console.error('GET /api/quotations/:reference failed:', err);
@@ -1294,6 +1347,397 @@ async function startServer() {
     } catch (err) {
       console.error('POST /api/quotations/:reference/email failed:', err);
       res.status(500).json({ error: 'Failed to process quotation email.' });
+    }
+  });
+
+  // =========================================================================
+  // STRIPE PAYMENTS API (PUBLIC CHECKOUT + AUTHORITATIVE VERIFICATION)
+  // =========================================================================
+
+  const paymentRateLimit = createRateLimiter(15 * 60 * 1000, 40);
+
+  app.get('/api/payments/config', (_req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.json(getStripePublicConfig());
+  });
+
+  app.get('/api/payments/booking/:reference', async (req, res) => {
+    try {
+      const ref = req.params.reference.trim();
+      const resolved = await resolveQuotationSnapshotAndStatus(ref);
+      if (!resolved) {
+        res.status(404).json({ error: 'Booking not found.' });
+        return;
+      }
+      const [booking] = await db
+        .select()
+        .from(bookings)
+        .where(eq(bookings.reference, ref))
+        .limit(1);
+      const payment = booking ? await getLatestPaymentForBooking(booking.id) : null;
+      const latestEmails = booking
+        ? await db
+            .select()
+            .from(emailLogs)
+            .where(eq(emailLogs.bookingId, booking.id))
+            .orderBy(desc(emailLogs.id))
+            .limit(5)
+        : [];
+      res.setHeader('Cache-Control', 'no-store');
+      res.json({
+        booking: resolved.snapshot,
+        bookingStatus: resolved.status,
+        paymentStatus: (booking?.paymentStatus as PaymentStatus) || payment?.status || 'unpaid',
+        payment,
+        emailSent: latestEmails.some((e) => e.status === 'sent'),
+        stripe: getStripePublicConfig(),
+      });
+    } catch (err) {
+      console.error('GET /api/payments/booking/:reference failed:', err);
+      res.status(500).json({ error: 'Failed to load booking payment details.' });
+    }
+  });
+
+  const paymentInitSchema = z.object({
+    reference: z.string().trim().min(4).max(80),
+    acceptedTerms: z.boolean().refine((v) => v === true, {
+      message: 'Please accept the Terms and Conditions before proceeding.',
+    }),
+    billingName: z.string().trim().max(200).nullable().optional(),
+    billingEmail: z.string().trim().email().max(200).nullable().optional(),
+    billingPhone: z.string().trim().max(60).nullable().optional(),
+    billingAddress: z.string().trim().max(500).nullable().optional(),
+  });
+
+  app.post('/api/payments/create-checkout-session', paymentRateLimit, async (req, res) => {
+    try {
+      const parsed = paymentInitSchema.safeParse(req.body);
+      if (!parsed.success) {
+        res.status(400).json({
+          error: parsed.error.issues[0]?.message || 'Invalid checkout request.',
+        });
+        return;
+      }
+      const result = await createOrReuseCheckoutSession({
+        reference: parsed.data.reference,
+        siteOrigin: resolveSiteOrigin(req),
+        billingName: parsed.data.billingName,
+        billingEmail: parsed.data.billingEmail,
+        billingPhone: parsed.data.billingPhone,
+        billingAddress: parsed.data.billingAddress,
+      });
+      res.json(result);
+    } catch (err) {
+      const status = (err as { statusCode?: number })?.statusCode || 500;
+      console.error('POST /api/payments/create-checkout-session failed:', err);
+      res.status(status).json({
+        error: err instanceof Error ? err.message : 'Unable to start Stripe Checkout.',
+      });
+    }
+  });
+
+  app.post('/api/payments/create-intent', paymentRateLimit, async (req, res) => {
+    try {
+      const parsed = paymentInitSchema.safeParse(req.body);
+      if (!parsed.success) {
+        res.status(400).json({
+          error: parsed.error.issues[0]?.message || 'Invalid payment request.',
+        });
+        return;
+      }
+      const result = await createOrReusePaymentIntent({
+        reference: parsed.data.reference,
+        billingName: parsed.data.billingName,
+        billingEmail: parsed.data.billingEmail,
+        billingPhone: parsed.data.billingPhone,
+        billingAddress: parsed.data.billingAddress,
+      });
+      res.json(result);
+    } catch (err) {
+      const status = (err as { statusCode?: number })?.statusCode || 500;
+      console.error('POST /api/payments/create-intent failed:', err);
+      res.status(status).json({
+        error: err instanceof Error ? err.message : 'Unable to initialize Stripe PaymentElement.',
+      });
+    }
+  });
+
+  app.get('/api/payments/verify', async (req, res) => {
+    try {
+      const ref = String(req.query['ref'] ?? '').trim();
+      const sessionId = String(req.query['session_id'] ?? '').trim() || null;
+      const paymentIntentId = String(req.query['payment_intent'] ?? '').trim() || null;
+      if (!ref) {
+        res.status(400).json({ error: 'Booking reference is required.' });
+        return;
+      }
+      const verified = await verifyAuthoritativePaymentStatus({
+        reference: ref,
+        sessionId,
+        paymentIntentId,
+        siteOrigin: resolveSiteOrigin(req),
+        resolveSnapshot: resolveQuotationSnapshotAndStatus,
+        resolveOwnerEmail: resolveOwnerNotificationEmail,
+      });
+      const resolved = await resolveQuotationSnapshotAndStatus(ref);
+      const [booking] = await db
+        .select()
+        .from(bookings)
+        .where(eq(bookings.reference, ref))
+        .limit(1);
+      const latestEmails = booking
+        ? await db
+            .select()
+            .from(emailLogs)
+            .where(eq(emailLogs.bookingId, booking.id))
+            .orderBy(desc(emailLogs.id))
+            .limit(5)
+        : [];
+      res.setHeader('Cache-Control', 'no-store');
+      res.json({
+        booking: resolved?.snapshot || null,
+        bookingStatus: resolved?.status || null,
+        paymentStatus: verified.bookingPaymentStatus,
+        payment: verified.payment,
+        emailSent: latestEmails.some((e) => e.status === 'sent'),
+      });
+    } catch (err) {
+      const status = (err as { statusCode?: number })?.statusCode || 500;
+      console.error('GET /api/payments/verify failed:', err);
+      res.status(status).json({
+        error: err instanceof Error ? err.message : 'Failed to verify payment status.',
+      });
+    }
+  });
+
+  app.post('/api/payments/cancel', async (req, res) => {
+    try {
+      const ref = String(req.body?.reference ?? '').trim();
+      const sessionId = String(req.body?.sessionId ?? '').trim() || null;
+      if (!ref) {
+        res.status(400).json({ error: 'Booking reference is required.' });
+        return;
+      }
+      const [booking] = await db
+        .select()
+        .from(bookings)
+        .where(eq(bookings.reference, ref))
+        .limit(1);
+      if (!booking) {
+        res.status(404).json({ error: 'Booking not found.' });
+        return;
+      }
+      if (
+        booking.paymentStatus !== 'paid' &&
+        booking.paymentStatus !== 'partially_refunded' &&
+        booking.paymentStatus !== 'refunded'
+      ) {
+        if (sessionId) {
+          await db
+            .update(payments)
+            .set({ status: 'cancelled', updatedAt: new Date() })
+            .where(eq(payments.stripeSessionId, sessionId));
+        }
+        await db
+          .update(bookings)
+          .set({ paymentStatus: 'cancelled', updatedAt: new Date() })
+          .where(eq(bookings.id, booking.id));
+      }
+      res.json({ ok: true });
+    } catch (err) {
+      console.error('POST /api/payments/cancel failed:', err);
+      res.status(500).json({ error: 'Failed to update cancelled payment.' });
+    }
+  });
+
+  app.get('/api/bookings/:reference/confirmation-pdf', async (req, res) => {
+    try {
+      const ref = req.params.reference.trim();
+      const resolved = await resolveQuotationSnapshotAndStatus(ref);
+      if (!resolved) {
+        res.status(404).json({ error: 'Booking not found.' });
+        return;
+      }
+      const snapshot: QuotationSnapshot = { ...resolved.snapshot };
+      const rawLang = String(req.query['lang'] ?? '').trim().toLowerCase().slice(0, 2);
+      if (rawLang === 'en' || rawLang === 'fr' || rawLang === 'es') {
+        snapshot.language = rawLang;
+      }
+      const [booking] = await db
+        .select()
+        .from(bookings)
+        .where(eq(bookings.reference, ref))
+        .limit(1);
+      const payment = booking ? await getLatestPaymentForBooking(booking.id) : null;
+      const pdfBuffer = await generateQuotationPdfBuffer(
+        snapshot,
+        payment
+          ? {
+              status: payment.status,
+              transactionId: payment.transactionId || payment.stripePaymentIntentId,
+              paymentMethodLabel: formatPaymentMethodLabel(
+                payment.paymentMethodType,
+                payment.cardBrand,
+                payment.cardLast4
+              ),
+              paidAt: payment.completedAt || payment.createdAt,
+              amountPaid: payment.amount,
+              refundedAmount: payment.refundedAmount,
+            }
+          : null
+      );
+      const safeFileRef = ref.replace(/[^A-Za-z0-9_-]/g, '');
+      res.setHeader('Content-Type', 'application/pdf');
+      res.setHeader(
+        'Content-Disposition',
+        `attachment; filename="AUTOCARES-REHENE-Confirmation-${safeFileRef}.pdf"`
+      );
+      res.setHeader('Cache-Control', 'no-store');
+      res.send(pdfBuffer);
+    } catch (err) {
+      console.error('GET /api/bookings/:reference/confirmation-pdf failed:', err);
+      res.status(500).json({ error: 'Failed to generate confirmation PDF.' });
+    }
+  });
+
+  // =========================================================================
+  // OWNER ADMIN — PAYMENT MANAGEMENT & REFUNDS
+  // =========================================================================
+
+  app.get('/api/owner/payments', requireOwnerAuth, async (_req, res) => {
+    try {
+      const allPayments = await db.select().from(payments).orderBy(desc(payments.id));
+      const allCustomers = await db.select().from(customers);
+      const allRefunds = await db.select().from(paymentRefunds).orderBy(desc(paymentRefunds.id));
+
+      const custMap = new Map(allCustomers.map((c) => [c.id, c]));
+      const refundMap = new Map<number, (typeof paymentRefunds.$inferSelect)[]>();
+      for (const r of allRefunds) {
+        const list = refundMap.get(r.paymentId) || [];
+        list.push(r);
+        refundMap.set(r.paymentId, list);
+      }
+
+      const mapped = allPayments.map((p) =>
+        mapPaymentRow(p, custMap.get(p.customerId) || null, refundMap.get(p.id) || [])
+      );
+      const totalCollected = mapped
+        .filter((p) => p.status === 'paid' || p.status === 'partially_refunded' || p.status === 'refunded')
+        .reduce((sum, p) => sum + p.amount, 0);
+      const totalRefunded = mapped.reduce((sum, p) => sum + p.refundedAmount, 0);
+
+      res.json({
+        payments: mapped,
+        stats: {
+          totalTransactions: mapped.length,
+          paidCount: mapped.filter((p) => p.status === 'paid').length,
+          pendingCount: mapped.filter((p) => p.status === 'pending' || p.status === 'processing').length,
+          failedCount: mapped.filter((p) => p.status === 'failed').length,
+          cancelledCount: mapped.filter((p) => p.status === 'cancelled').length,
+          refundedCount: mapped.filter((p) => p.status === 'refunded' || p.status === 'partially_refunded').length,
+          totalCollected: Math.round(totalCollected * 100) / 100,
+          totalRefunded: Math.round(totalRefunded * 100) / 100,
+          netRevenue: Math.round((totalCollected - totalRefunded) * 100) / 100,
+        },
+        stripe: getStripePublicConfig(),
+      });
+    } catch (err) {
+      console.error('GET /api/owner/payments failed:', err);
+      res.status(500).json({ error: 'Failed to load payments.' });
+    }
+  });
+
+  app.post('/api/owner/payments/:id/refund', requireOwnerAuth, async (req: AuthenticatedRequest, res) => {
+    try {
+      const paymentId = Number(req.params.id);
+      if (!Number.isInteger(paymentId) || paymentId <= 0) {
+        res.status(400).json({ error: 'Invalid payment ID.' });
+        return;
+      }
+      const schema = z.object({
+        amount: z.number().positive().max(500000).nullable().optional(),
+        reason: z.string().trim().max(400).nullable().optional(),
+      });
+      const parsed = schema.safeParse(req.body || {});
+      if (!parsed.success) {
+        res.status(400).json({ error: 'Invalid refund request.' });
+        return;
+      }
+      const result = await issueAdminRefund({
+        paymentId,
+        amountEur: parsed.data.amount ?? null,
+        reason: parsed.data.reason ?? null,
+        adminEmail: req.owner!.email,
+        resolveSnapshot: resolveQuotationSnapshotAndStatus,
+        resolveOwnerEmail: resolveOwnerNotificationEmail,
+      });
+      res.json(result);
+    } catch (err) {
+      const status = (err as { statusCode?: number })?.statusCode || 500;
+      console.error('POST /api/owner/payments/:id/refund failed:', err);
+      res.status(status).json({
+        error: err instanceof Error ? err.message : 'Refund failed.',
+      });
+    }
+  });
+
+  app.get('/api/owner/payments/export.csv', requireOwnerAuth, async (_req, res) => {
+    try {
+      const allPayments = await db.select().from(payments).orderBy(desc(payments.id));
+      const allCustomers = await db.select().from(customers);
+      const custMap = new Map(allCustomers.map((c) => [c.id, c]));
+
+      const csvCell = (val: unknown) => {
+        const s = String(val ?? '');
+        return `"${s.replace(/"/g, '""')}"`;
+      };
+
+      const header = [
+        'Payment ID',
+        'Booking Reference',
+        'Customer Name',
+        'Customer Email',
+        'Status',
+        'Amount (EUR)',
+        'Refunded (EUR)',
+        'Currency',
+        'Method',
+        'Card Brand',
+        'Last4',
+        'Transaction ID',
+        'PaymentIntent ID',
+        'Created At',
+        'Completed At',
+      ].join(',');
+
+      const lines = allPayments.map((p) => {
+        const c = custMap.get(p.customerId);
+        return [
+          p.id,
+          csvCell(p.bookingReference),
+          csvCell(c?.fullName || p.billingName || ''),
+          csvCell(c?.email || p.billingEmail || ''),
+          csvCell(p.status),
+          Number(p.amount).toFixed(2),
+          Number(p.refundedAmount || 0).toFixed(2),
+          csvCell(p.currency),
+          csvCell(p.paymentMethodType || ''),
+          csvCell(p.cardBrand || ''),
+          csvCell(p.cardLast4 || ''),
+          csvCell(p.transactionId || ''),
+          csvCell(p.stripePaymentIntentId || ''),
+          csvCell(safeToIsoString(p.createdAt)),
+          csvCell(p.completedAt ? safeToIsoString(p.completedAt) : ''),
+        ].join(',');
+      });
+
+      const csv = '\uFEFF' + [header, ...lines].join('\r\n');
+      res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+      res.setHeader('Content-Disposition', 'attachment; filename="autocares-rehene-payments.csv"');
+      res.send(csv);
+    } catch (err) {
+      console.error('GET /api/owner/payments/export.csv failed:', err);
+      res.status(500).json({ error: 'Failed to export CSV.' });
     }
   });
 

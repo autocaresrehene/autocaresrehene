@@ -2,6 +2,7 @@ import React, { Suspense, useEffect, useState } from 'react';
 import {
   ArrowLeft,
   CheckCircle2,
+  CreditCard,
   Download,
   Eye,
   FileText,
@@ -12,7 +13,7 @@ import {
   X,
 } from 'lucide-react';
 import { SUPPORTED_LANGUAGES, type TranslationBundle } from '../../i18n/translations';
-import type { Language, QuotationSnapshot } from '../../types/booking';
+import type { Language, PaymentStatus, QuotationSnapshot } from '../../types/booking';
 import { buildWhatsAppUrl, formatEur } from '../../utils/pricing';
 
 const PdfCanvasViewer = React.lazy(() =>
@@ -24,6 +25,7 @@ interface QuotationResultsViewProps {
   language: Language;
   t: TranslationBundle;
   onBookAnother: () => void;
+  onNavigate?: (path: string) => void;
 }
 
 export const QuotationResultsView: React.FC<QuotationResultsViewProps> = ({
@@ -31,8 +33,10 @@ export const QuotationResultsView: React.FC<QuotationResultsViewProps> = ({
   language,
   t,
   onBookAnother,
+  onNavigate,
 }) => {
   const [quotation, setQuotation] = useState<QuotationSnapshot | null>(null);
+  const [paymentStatus, setPaymentStatus] = useState<PaymentStatus>('unpaid');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [emailStatus, setEmailStatus] = useState<{
@@ -61,6 +65,9 @@ export const QuotationResultsView: React.FC<QuotationResultsViewProps> = ({
       .then((data) => {
         if (!active) return;
         setQuotation(data.quotation);
+        if (data.paymentStatus) {
+          setPaymentStatus(data.paymentStatus as PaymentStatus);
+        }
       })
       .catch((err) => {
         if (!active) return;
@@ -179,17 +186,89 @@ export const QuotationResultsView: React.FC<QuotationResultsViewProps> = ({
     language: pdfLang,
   });
 
+  const isPaidOrRefunded =
+    paymentStatus === 'paid' ||
+    paymentStatus === 'partially_refunded' ||
+    paymentStatus === 'refunded';
+
+  const handleGoToCheckout = () => {
+    const target = `/checkout?ref=${encodeURIComponent(quotation.reference)}`;
+    if (onNavigate) {
+      onNavigate(target);
+    } else {
+      window.location.href = target;
+    }
+  };
+
+  const handleGoToConfirmation = () => {
+    const target = `/booking-confirmation?ref=${encodeURIComponent(quotation.reference)}`;
+    if (onNavigate) {
+      onNavigate(target);
+    } else {
+      window.location.href = target;
+    }
+  };
+
+  const payLabels =
+    language === 'es'
+      ? {
+          payNow: 'PAGAR AHORA',
+          paidBadge:
+            paymentStatus === 'refunded'
+              ? 'REEMBOLSADO'
+              : paymentStatus === 'partially_refunded'
+                ? 'REEMBOLSO PARCIAL'
+                : 'PAGADO',
+          viewConfirmation: 'Ver confirmación',
+          payCardNote: 'Pago seguro con tarjeta, Apple Pay o Google Pay vía Stripe',
+          confirmNote: 'Tu pago ha sido recibido y la reserva está confirmada.',
+          pendingNote: 'Hay un pago en curso. Haz clic para revisar o completar.',
+        }
+      : language === 'fr'
+        ? {
+            payNow: 'PAYER MAINTENANT',
+            paidBadge:
+              paymentStatus === 'refunded'
+                ? 'REMBOURSÉ'
+                : paymentStatus === 'partially_refunded'
+                  ? 'PARTIELLEMENT REMBOURSÉ'
+                  : 'PAYÉ',
+            viewConfirmation: 'Voir confirmation',
+            payCardNote: 'Paiement sécurisé par carte, Apple Pay ou Google Pay via Stripe',
+            confirmNote: 'Votre paiement a été reçu et la réservation est confirmée.',
+            pendingNote: 'Un paiement est en cours. Cliquez pour vérifier ou finaliser.',
+          }
+        : {
+            payNow: 'PAY NOW',
+            paidBadge:
+              paymentStatus === 'refunded'
+                ? 'REFUNDED'
+                : paymentStatus === 'partially_refunded'
+                  ? 'PARTIALLY REFUNDED'
+                  : 'PAID',
+            viewConfirmation: 'View confirmation',
+            payCardNote: 'Secure payment by card, Apple Pay, or Google Pay via Stripe',
+            confirmNote: 'Your payment has been received and your booking is confirmed.',
+            pendingNote: 'A payment is pending. Click to review or complete.',
+          };
+
   return (
     <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-6">
       {/* Top Confirmation Header & Primary Actions */}
       <div className="ar-glass rounded-3xl p-6 sm:p-7">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-6">
           <div className="space-y-1.5">
-            <div className="flex items-center gap-2 text-xs font-semibold text-[#FF7A2E]">
+            <div className="flex flex-wrap items-center gap-2 text-xs font-semibold text-[#FF7A2E]">
               <CheckCircle2 className="w-4 h-4" />
               <span>{t.quotation.badge}</span>
               <span aria-hidden="true">·</span>
-              <span className="font-mono text-white">{quotation.reference}</span>
+              <span className="text-white tabular-nums">{quotation.reference}</span>
+              {isPaidOrRefunded && (
+                <span className="ml-1 inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-400/40">
+                  <CheckCircle2 className="w-3 h-3" />
+                  {payLabels.paidBadge}
+                </span>
+              )}
             </div>
             <h1 className="text-2xl sm:text-3xl font-extrabold text-white">
               {t.quotation.title}
@@ -198,6 +277,26 @@ export const QuotationResultsView: React.FC<QuotationResultsViewProps> = ({
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5">
+            {isPaidOrRefunded ? (
+              <button
+                type="button"
+                onClick={handleGoToConfirmation}
+                className="inline-flex items-center gap-2 px-5 py-2.5 text-sm font-bold text-white bg-emerald-600 hover:bg-emerald-500 rounded-xl shadow-[0_8px_24px_-6px_rgba(16,185,129,0.55)] transition-all cursor-pointer whitespace-nowrap"
+              >
+                <CheckCircle2 className="w-4 h-4" />
+                <span>{payLabels.viewConfirmation}</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={handleGoToCheckout}
+                className="inline-flex items-center gap-2 px-5 py-2.5 text-sm font-bold text-white bg-gradient-to-r from-[#16A34A] to-[#15803D] hover:opacity-95 rounded-xl shadow-[0_8px_24px_-6px_rgba(22,163,74,0.55)] transition-all cursor-pointer whitespace-nowrap"
+              >
+                <CreditCard className="w-4 h-4" />
+                <span>{payLabels.payNow}</span>
+              </button>
+            )}
+
             <button
               type="button"
               onClick={() => setPdfModalOpen(true)}
@@ -477,10 +576,55 @@ export const QuotationResultsView: React.FC<QuotationResultsViewProps> = ({
 
             <div className="pt-4 mt-2 border-t border-white/[0.12] flex items-center justify-between">
               <span className="text-base font-bold text-white">{t.quotation.totalAmount}</span>
-              <span className="text-2xl font-extrabold font-mono text-[#FF7A2E] tabular-nums">
+              <span className="text-2xl font-extrabold text-[#FF7A2E] tabular-nums">
                 {formatEur(quotation.totalAmount)}
               </span>
             </div>
+          </div>
+
+          {/* Primary Payment Action Card */}
+          <div
+            className={`rounded-2xl p-4 border space-y-3 ${
+              isPaidOrRefunded
+                ? 'bg-emerald-500/10 border-emerald-500/30'
+                : 'bg-white/[0.04] border-white/[0.12]'
+            }`}
+          >
+            {isPaidOrRefunded ? (
+              <>
+                <div className="flex items-center gap-2 text-emerald-300 text-sm font-bold">
+                  <CheckCircle2 className="w-4 h-4 shrink-0" />
+                  <span>{payLabels.paidBadge}</span>
+                </div>
+                <p className="text-xs text-neutral-300 leading-relaxed">{payLabels.confirmNote}</p>
+                <button
+                  type="button"
+                  onClick={handleGoToConfirmation}
+                  className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 text-sm font-bold text-white bg-emerald-600 hover:bg-emerald-500 rounded-xl transition-colors cursor-pointer"
+                >
+                  <CheckCircle2 className="w-4 h-4" />
+                  <span>{payLabels.viewConfirmation}</span>
+                </button>
+              </>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  onClick={handleGoToCheckout}
+                  className="w-full inline-flex items-center justify-center gap-2 px-4 py-3 text-sm font-bold text-white bg-gradient-to-r from-[#16A34A] to-[#15803D] hover:opacity-95 rounded-xl shadow-[0_8px_24px_-6px_rgba(22,163,74,0.55)] transition-all cursor-pointer"
+                >
+                  <CreditCard className="w-4 h-4" />
+                  <span>
+                    {payLabels.payNow} · {formatEur(quotation.totalAmount)}
+                  </span>
+                </button>
+                <p className="text-[11px] text-neutral-400 text-center leading-relaxed">
+                  {paymentStatus === 'pending' || paymentStatus === 'processing'
+                    ? payLabels.pendingNote
+                    : payLabels.payCardNote}
+                </p>
+              </>
+            )}
           </div>
 
           <div className="pt-2">

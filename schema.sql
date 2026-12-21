@@ -136,6 +136,7 @@ CREATE TABLE IF NOT EXISTS `bookings` (
   `total_amount` DECIMAL(10, 2) NOT NULL DEFAULT 0.00,
   `currency` VARCHAR(10) NOT NULL DEFAULT 'EUR',
   `status` VARCHAR(50) NOT NULL DEFAULT 'new',
+  `payment_status` VARCHAR(30) NOT NULL DEFAULT 'unpaid',
   `comments` TEXT DEFAULT NULL,
   `language` VARCHAR(10) NOT NULL DEFAULT 'es',
   `route_polyline` MEDIUMTEXT DEFAULT NULL,
@@ -193,6 +194,70 @@ CREATE TABLE IF NOT EXISTS `email_logs` (
   PRIMARY KEY (`id`),
   KEY `idx_email_logs_booking_id` (`booking_id`),
   CONSTRAINT `fk_email_logs_booking` FOREIGN KEY (`booking_id`) REFERENCES `bookings` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `payments` (
+  `id` INT NOT NULL AUTO_INCREMENT,
+  `booking_id` INT NOT NULL,
+  `customer_id` INT NOT NULL,
+  `booking_reference` VARCHAR(50) NOT NULL,
+  `stripe_customer_id` VARCHAR(255) DEFAULT NULL,
+  `stripe_session_id` VARCHAR(255) DEFAULT NULL,
+  `stripe_payment_intent_id` VARCHAR(255) DEFAULT NULL,
+  `transaction_id` VARCHAR(255) DEFAULT NULL,
+  `amount_cents` INT NOT NULL,
+  `amount` DECIMAL(10, 2) NOT NULL,
+  `refunded_amount` DECIMAL(10, 2) NOT NULL DEFAULT 0.00,
+  `currency` VARCHAR(10) NOT NULL DEFAULT 'EUR',
+  `status` VARCHAR(30) NOT NULL DEFAULT 'pending',
+  `payment_method_type` VARCHAR(60) DEFAULT NULL,
+  `card_brand` VARCHAR(40) DEFAULT NULL,
+  `card_last4` VARCHAR(4) DEFAULT NULL,
+  `failure_reason` TEXT DEFAULT NULL,
+  `receipt_url` TEXT DEFAULT NULL,
+  `billing_name` VARCHAR(255) DEFAULT NULL,
+  `billing_email` VARCHAR(255) DEFAULT NULL,
+  `billing_address` TEXT DEFAULT NULL,
+  `idempotency_key` VARCHAR(255) DEFAULT NULL,
+  `last_webhook_event_id` VARCHAR(255) DEFAULT NULL,
+  `completed_at` TIMESTAMP NULL DEFAULT NULL,
+  `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updated_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `payments_stripe_session_unique` (`stripe_session_id`),
+  KEY `idx_payments_booking_id` (`booking_id`),
+  KEY `idx_payments_reference` (`booking_reference`),
+  KEY `idx_payments_pi` (`stripe_payment_intent_id`),
+  KEY `idx_payments_status` (`status`),
+  CONSTRAINT `fk_payments_booking` FOREIGN KEY (`booking_id`) REFERENCES `bookings` (`id`) ON DELETE CASCADE,
+  CONSTRAINT `fk_payments_customer` FOREIGN KEY (`customer_id`) REFERENCES `customers` (`id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `payment_refunds` (
+  `id` INT NOT NULL AUTO_INCREMENT,
+  `payment_id` INT NOT NULL,
+  `booking_id` INT NOT NULL,
+  `stripe_refund_id` VARCHAR(255) NOT NULL,
+  `amount` DECIMAL(10, 2) NOT NULL,
+  `currency` VARCHAR(10) NOT NULL DEFAULT 'EUR',
+  `reason` TEXT DEFAULT NULL,
+  `status` VARCHAR(30) NOT NULL DEFAULT 'succeeded',
+  `created_by_email` VARCHAR(255) DEFAULT NULL,
+  `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `payment_refunds_stripe_id_unique` (`stripe_refund_id`),
+  KEY `idx_payment_refunds_payment_id` (`payment_id`),
+  CONSTRAINT `fk_refunds_payment` FOREIGN KEY (`payment_id`) REFERENCES `payments` (`id`) ON DELETE CASCADE,
+  CONSTRAINT `fk_refunds_booking` FOREIGN KEY (`booking_id`) REFERENCES `bookings` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `stripe_webhook_events` (
+  `id` INT NOT NULL AUTO_INCREMENT,
+  `event_id` VARCHAR(255) NOT NULL,
+  `event_type` VARCHAR(120) NOT NULL,
+  `processed_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `stripe_webhook_event_id_unique` (`event_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- Default pricing settings (idempotent)

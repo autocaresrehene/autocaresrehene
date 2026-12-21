@@ -8,6 +8,7 @@ import {
   CheckCircle2,
   ClipboardList,
   Clock,
+  CreditCard,
   Euro,
   Image as ImageIcon,
   Inbox,
@@ -32,9 +33,10 @@ import { BookingsPanel } from './BookingsPanel';
 import { FleetPanel } from './FleetPanel';
 import { GalleryPanel } from './GalleryPanel';
 import { OwnerAuthScreen, type OwnerAuthSession } from './OwnerAuthScreen';
+import { PaymentsPanel } from './PaymentsPanel';
 import { PricingPanel } from './PricingPanel';
 
-type OwnerTab = 'overview' | 'bookings' | 'pricing' | 'fleet' | 'calendar' | 'gallery';
+type OwnerTab = 'overview' | 'bookings' | 'payments' | 'pricing' | 'fleet' | 'calendar' | 'gallery';
 
 interface OverviewMetrics {
   totalBookings: number;
@@ -181,6 +183,12 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
       label: t.dashboard.nav.bookings,
       icon: <ClipboardList className="w-4 h-4" />,
       accentIcon: 'text-indigo-400',
+    },
+    {
+      id: 'payments',
+      label: language === 'es' ? 'Pagos' : language === 'fr' ? 'Paiements' : 'Payments',
+      icon: <CreditCard className="w-4 h-4" />,
+      accentIcon: 'text-teal-400',
     },
     {
       id: 'pricing',
@@ -718,6 +726,10 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
               authHeaders={authHeaders}
               onMutated={handleMutated}
             />
+          )}
+
+          {tab === 'payments' && (
+            <PaymentsPanel authHeaders={authHeaders} onMutated={handleMutated} />
           )}
 
           {tab === 'pricing' && pricingData && (

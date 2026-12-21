@@ -6,13 +6,13 @@ var __export = (target, all) => {
 
 // server.ts
 import "dotenv/config";
-import crypto3 from "node:crypto";
+import crypto4 from "node:crypto";
 import fs2 from "node:fs";
 import path2 from "node:path";
 import zlib from "node:zlib";
 import express from "express";
 import { createServer as createViteServer } from "vite";
-import { and, count as count2, desc, eq as eq3, ne } from "drizzle-orm";
+import { and as and2, count as count2, desc as desc2, eq as eq4, ne } from "drizzle-orm";
 import { z } from "zod";
 
 // src/db/index.ts
@@ -25,8 +25,11 @@ __export(mysql_schema_exports, {
   bookings: () => bookings,
   customers: () => customers,
   emailLogs: () => emailLogs,
+  paymentRefunds: () => paymentRefunds,
+  payments: () => payments,
   pricingSettings: () => pricingSettings,
   quotations: () => quotations,
+  stripeWebhookEvents: () => stripeWebhookEvents,
   users: () => users,
   vehicleAvailability: () => vehicleAvailability,
   vehicles: () => vehicles
@@ -171,6 +174,7 @@ var bookings = mysqlTable("bookings", {
   totalAmount: decimal("total_amount", { precision: 10, scale: 2 }).notNull().default("0.00"),
   currency: varchar("currency", { length: 10 }).notNull().default("EUR"),
   status: varchar("status", { length: 50 }).notNull().default("new"),
+  paymentStatus: varchar("payment_status", { length: 30 }).notNull().default("unpaid"),
   comments: text("comments"),
   language: varchar("language", { length: 10 }).notNull().default("es"),
   routePolyline: text("route_polyline"),
@@ -209,6 +213,52 @@ var emailLogs = mysqlTable("email_logs", {
   status: varchar("status", { length: 50 }).notNull(),
   errorMessage: text("error_message"),
   sentAt: timestamp("sent_at").defaultNow().notNull()
+});
+var payments = mysqlTable("payments", {
+  id: serial("id").primaryKey(),
+  bookingId: int("booking_id").notNull(),
+  customerId: int("customer_id").notNull(),
+  bookingReference: varchar("booking_reference", { length: 50 }).notNull(),
+  stripeCustomerId: varchar("stripe_customer_id", { length: 255 }),
+  stripeSessionId: varchar("stripe_session_id", { length: 255 }).unique(),
+  stripePaymentIntentId: varchar("stripe_payment_intent_id", { length: 255 }),
+  transactionId: varchar("transaction_id", { length: 255 }),
+  amountCents: int("amount_cents").notNull(),
+  amount: decimal("amount", { precision: 10, scale: 2 }).notNull(),
+  refundedAmount: decimal("refunded_amount", { precision: 10, scale: 2 }).notNull().default("0.00"),
+  currency: varchar("currency", { length: 10 }).notNull().default("EUR"),
+  status: varchar("status", { length: 30 }).notNull().default("pending"),
+  paymentMethodType: varchar("payment_method_type", { length: 60 }),
+  cardBrand: varchar("card_brand", { length: 40 }),
+  cardLast4: varchar("card_last4", { length: 4 }),
+  failureReason: text("failure_reason"),
+  receiptUrl: text("receipt_url"),
+  billingName: varchar("billing_name", { length: 255 }),
+  billingEmail: varchar("billing_email", { length: 255 }),
+  billingAddress: text("billing_address"),
+  idempotencyKey: varchar("idempotency_key", { length: 255 }),
+  lastWebhookEventId: varchar("last_webhook_event_id", { length: 255 }),
+  completedAt: timestamp("completed_at"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().onUpdateNow().notNull()
+});
+var paymentRefunds = mysqlTable("payment_refunds", {
+  id: serial("id").primaryKey(),
+  paymentId: int("payment_id").notNull(),
+  bookingId: int("booking_id").notNull(),
+  stripeRefundId: varchar("stripe_refund_id", { length: 255 }).notNull().unique(),
+  amount: decimal("amount", { precision: 10, scale: 2 }).notNull(),
+  currency: varchar("currency", { length: 10 }).notNull().default("EUR"),
+  reason: text("reason"),
+  status: varchar("status", { length: 30 }).notNull().default("succeeded"),
+  createdByEmail: varchar("created_by_email", { length: 255 }),
+  createdAt: timestamp("created_at").defaultNow().notNull()
+});
+var stripeWebhookEvents = mysqlTable("stripe_webhook_events", {
+  id: serial("id").primaryKey(),
+  eventId: varchar("event_id", { length: 255 }).notNull().unique(),
+  eventType: varchar("event_type", { length: 120 }).notNull(),
+  processedAt: timestamp("processed_at").defaultNow().notNull()
 });
 
 // src/db/index.ts
@@ -458,6 +508,73 @@ function ensureMysqlSchemaReady() {
           CONSTRAINT \`fk_email_logs_booking\` FOREIGN KEY (\`booking_id\`) REFERENCES \`bookings\` (\`id\`) ON DELETE CASCADE
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
       `);
+      await pool.query(`
+        CREATE TABLE IF NOT EXISTS \`payments\` (
+          \`id\` INT NOT NULL AUTO_INCREMENT,
+          \`booking_id\` INT NOT NULL,
+          \`customer_id\` INT NOT NULL,
+          \`booking_reference\` VARCHAR(50) NOT NULL,
+          \`stripe_customer_id\` VARCHAR(255) DEFAULT NULL,
+          \`stripe_session_id\` VARCHAR(255) DEFAULT NULL,
+          \`stripe_payment_intent_id\` VARCHAR(255) DEFAULT NULL,
+          \`transaction_id\` VARCHAR(255) DEFAULT NULL,
+          \`amount_cents\` INT NOT NULL,
+          \`amount\` DECIMAL(10, 2) NOT NULL,
+          \`refunded_amount\` DECIMAL(10, 2) NOT NULL DEFAULT 0.00,
+          \`currency\` VARCHAR(10) NOT NULL DEFAULT 'EUR',
+          \`status\` VARCHAR(30) NOT NULL DEFAULT 'pending',
+          \`payment_method_type\` VARCHAR(60) DEFAULT NULL,
+          \`card_brand\` VARCHAR(40) DEFAULT NULL,
+          \`card_last4\` VARCHAR(4) DEFAULT NULL,
+          \`failure_reason\` TEXT DEFAULT NULL,
+          \`receipt_url\` TEXT DEFAULT NULL,
+          \`billing_name\` VARCHAR(255) DEFAULT NULL,
+          \`billing_email\` VARCHAR(255) DEFAULT NULL,
+          \`billing_address\` TEXT DEFAULT NULL,
+          \`idempotency_key\` VARCHAR(255) DEFAULT NULL,
+          \`last_webhook_event_id\` VARCHAR(255) DEFAULT NULL,
+          \`completed_at\` TIMESTAMP NULL DEFAULT NULL,
+          \`created_at\` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          \`updated_at\` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+          PRIMARY KEY (\`id\`),
+          UNIQUE KEY \`payments_stripe_session_unique\` (\`stripe_session_id\`),
+          KEY \`idx_payments_booking_id\` (\`booking_id\`),
+          KEY \`idx_payments_reference\` (\`booking_reference\`),
+          KEY \`idx_payments_pi\` (\`stripe_payment_intent_id\`),
+          KEY \`idx_payments_status\` (\`status\`),
+          CONSTRAINT \`fk_payments_booking\` FOREIGN KEY (\`booking_id\`) REFERENCES \`bookings\` (\`id\`) ON DELETE CASCADE,
+          CONSTRAINT \`fk_payments_customer\` FOREIGN KEY (\`customer_id\`) REFERENCES \`customers\` (\`id\`)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+      `);
+      await pool.query(`
+        CREATE TABLE IF NOT EXISTS \`payment_refunds\` (
+          \`id\` INT NOT NULL AUTO_INCREMENT,
+          \`payment_id\` INT NOT NULL,
+          \`booking_id\` INT NOT NULL,
+          \`stripe_refund_id\` VARCHAR(255) NOT NULL,
+          \`amount\` DECIMAL(10, 2) NOT NULL,
+          \`currency\` VARCHAR(10) NOT NULL DEFAULT 'EUR',
+          \`reason\` TEXT DEFAULT NULL,
+          \`status\` VARCHAR(30) NOT NULL DEFAULT 'succeeded',
+          \`created_by_email\` VARCHAR(255) DEFAULT NULL,
+          \`created_at\` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          PRIMARY KEY (\`id\`),
+          UNIQUE KEY \`payment_refunds_stripe_id_unique\` (\`stripe_refund_id\`),
+          KEY \`idx_payment_refunds_payment_id\` (\`payment_id\`),
+          CONSTRAINT \`fk_refunds_payment\` FOREIGN KEY (\`payment_id\`) REFERENCES \`payments\` (\`id\`) ON DELETE CASCADE,
+          CONSTRAINT \`fk_refunds_booking\` FOREIGN KEY (\`booking_id\`) REFERENCES \`bookings\` (\`id\`) ON DELETE CASCADE
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+      `);
+      await pool.query(`
+        CREATE TABLE IF NOT EXISTS \`stripe_webhook_events\` (
+          \`id\` INT NOT NULL AUTO_INCREMENT,
+          \`event_id\` VARCHAR(255) NOT NULL,
+          \`event_type\` VARCHAR(120) NOT NULL,
+          \`processed_at\` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          PRIMARY KEY (\`id\`),
+          UNIQUE KEY \`stripe_webhook_event_id_unique\` (\`event_id\`)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+      `);
       await ensureColumnExists(pool, "bookings", "wheelchair_count", "INT NOT NULL DEFAULT 0");
       await ensureColumnExists(pool, "bookings", "extra_suitcase_count", "INT NOT NULL DEFAULT 0");
       await ensureColumnExists(pool, "users", "uid", "VARCHAR(255) DEFAULT NULL");
@@ -505,6 +622,7 @@ function ensureMysqlSchemaReady() {
       await ensureColumnExists(pool, "bookings", "deadhead_km", "DECIMAL(10, 2) NOT NULL DEFAULT 0.00");
       await ensureColumnExists(pool, "bookings", "deadhead_duration_hours", "DECIMAL(10, 2) NOT NULL DEFAULT 0.00");
       await ensureColumnExists(pool, "bookings", "deadhead_charge", "DECIMAL(10, 2) NOT NULL DEFAULT 0.00");
+      await ensureColumnExists(pool, "bookings", "payment_status", "VARCHAR(30) NOT NULL DEFAULT 'unpaid'");
       await ensureIndexExists(pool, "bookings", "idx_bookings_customer_id", "`customer_id`");
       await ensureIndexExists(pool, "bookings", "idx_bookings_vehicle_id", "`vehicle_id`");
       await ensureIndexExists(pool, "bookings", "idx_bookings_status_created", "`status`, `created_at`");
@@ -581,6 +699,9 @@ var bookings2 = bookings;
 var quotations2 = quotations;
 var vehicleAvailability2 = vehicleAvailability;
 var emailLogs2 = emailLogs;
+var payments2 = payments;
+var paymentRefunds2 = paymentRefunds;
+var stripeWebhookEvents2 = stripeWebhookEvents;
 
 // src/db/seed.ts
 import crypto from "node:crypto";
@@ -1121,7 +1242,7 @@ function formatDateDDMMYYYY(dateStr) {
   }
   return dateStr;
 }
-async function generateQuotationPdfBuffer(snapshot) {
+async function generateQuotationPdfBuffer(snapshot, payment) {
   const lang = normalizeLanguage(snapshot.language);
   const L = PDF_LABELS[lang];
   const hasVatBreakdown = Number(snapshot.vatPercent || 0) > 0;
@@ -1386,18 +1507,40 @@ async function generateQuotationPdfBuffer(snapshot) {
     });
     y += 10;
     const totalBarY = y;
-    doc.roundedRect(32, totalBarY, contentWidth, 34, 5).fill(black);
-    doc.font(fontSemiBold).fontSize(9.2).fillColor("#FFFFFF").text(hasVatBreakdown ? L.totalAmountInclVat : L.totalAmountExVat, 44, totalBarY + 11, {
-      width: 340,
-      lineBreak: false
-    });
-    doc.font(fontBold).fontSize(12.5).fillColor(orange).text(fmtEur(snapshot.totalAmount), 385, totalBarY + 9, {
+    const isPaidPdf = Boolean(
+      payment && (payment.status === "paid" || payment.status === "partially_refunded" || payment.status === "refunded")
+    );
+    doc.roundedRect(32, totalBarY, contentWidth, 34, 5).fill(isPaidPdf ? "#065F46" : black);
+    doc.font(fontSemiBold).fontSize(9.2).fillColor("#FFFFFF").text(
+      isPaidPdf ? lang === "es" ? `PAGADO \xB7 ${payment?.transactionId || snapshot.reference}` : lang === "fr" ? `PAY\xC9 \xB7 ${payment?.transactionId || snapshot.reference}` : `PAID \xB7 ${payment?.transactionId || snapshot.reference}` : hasVatBreakdown ? L.totalAmountInclVat : L.totalAmountExVat,
+      44,
+      totalBarY + 11,
+      {
+        width: 340,
+        lineBreak: false
+      }
+    );
+    doc.font(fontBold).fontSize(12.5).fillColor(isPaidPdf ? "#A7F3D0" : orange).text(fmtEur(snapshot.totalAmount), 385, totalBarY + 9, {
       width: contentWidth - 361,
       align: "right",
       lineBreak: false
     });
+    if (isPaidPdf && payment) {
+      const paidLine = [
+        payment.paymentMethodLabel || null,
+        payment.paidAt ? formatDateDDMMYYYY(payment.paidAt.slice(0, 10)) : null,
+        payment.refundedAmount > 0 ? `Refunded: ${fmtEur(payment.refundedAmount)}` : null
+      ].filter(Boolean).join("  \xB7  ");
+      if (paidLine) {
+        doc.font(fontSemiBold).fontSize(7.2).fillColor("#047857").text(paidLine, 32, totalBarY + 37, {
+          width: contentWidth,
+          align: "right",
+          lineBreak: false
+        });
+      }
+    }
     const footerTopLimit = doc.page.height - 56;
-    y = Math.min(totalBarY + 46, footerTopLimit - 135);
+    y = Math.min(totalBarY + (isPaidPdf ? 52 : 46), footerTopLimit - 135);
     const availableLegalH = Math.max(60, footerTopLimit - 10 - y);
     const isTight = availableLegalH < 120;
     const legalTitleSize = isTight ? 6.5 : 7.2;
@@ -2086,6 +2229,1035 @@ async function sendQuotationEmail(recipientEmail, snapshot, pdfBuffer, options) 
     };
   }
 }
+function createSmtpTransport() {
+  const host = process.env["SMTP_HOST"]?.trim();
+  const user = process.env["SMTP_USER"]?.trim();
+  const pass = process.env["SMTP_PASS"];
+  const port = Number(process.env["SMTP_PORT"] || 587);
+  const secure = process.env["SMTP_SECURE"] === "true";
+  const from = process.env["SMTP_FROM"]?.trim() || "AUTOCARES REHENE <info@autocaresrehene.com>";
+  if (!host || !user || !pass) {
+    return null;
+  }
+  return {
+    from,
+    transporter: nodemailer.createTransport({
+      host,
+      port,
+      secure,
+      auth: { user, pass },
+      connectionTimeout: 1e4,
+      greetingTimeout: 1e4,
+      socketTimeout: 15e3
+    })
+  };
+}
+function wrapBrandedEmail(lang, badge, title, accentHex, bodyHtml) {
+  const fontStack = `'Poppins', -apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif`;
+  const footerContact = lang === "fr" ? "AUTOCARES REHENE \xB7 WhatsApp / T\xE9l : +34 692 38 01 85 \xB7 info@autocaresrehene.com" : "AUTOCARES REHENE \xB7 WhatsApp / Tel: +34 692 38 01 85 \xB7 info@autocaresrehene.com";
+  return `<!doctype html>
+<html lang="${lang}">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+</head>
+<body style="margin:0;padding:0;background-color:#F4F5F7;font-family:${fontStack};color:#111827;">
+  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="background-color:#F4F5F7;padding:28px 14px;">
+    <tr>
+      <td align="center">
+        <table role="presentation" width="600" cellspacing="0" cellpadding="0" border="0" style="max-width:600px;width:100%;background-color:#FFFFFF;border-radius:16px;overflow:hidden;border:1px solid #E5E7EB;font-family:${fontStack};">
+          <tr><td style="height:5px;background-color:${accentHex};font-size:0;line-height:0;">&nbsp;</td></tr>
+          <tr>
+            <td style="background-color:#0D0D0F;padding:24px 28px;">
+              <div style="font-size:20px;font-weight:800;color:#FFFFFF;letter-spacing:0.5px;">AUTOCARES <span style="color:#FF5C00;">REHENE</span></div>
+              <div style="margin-top:6px;font-size:11px;font-weight:700;letter-spacing:1px;color:${accentHex};text-transform:uppercase;">${escapeHtml(badge)}</div>
+              <div style="margin-top:4px;font-size:16px;font-weight:700;color:#F9FAFB;">${escapeHtml(title)}</div>
+            </td>
+          </tr>
+          <tr><td style="padding:26px 28px;font-family:${fontStack};">${bodyHtml}</td></tr>
+          <tr>
+            <td style="padding:14px 24px;background-color:#F8F9FB;border-top:1px solid #E5E7EB;text-align:center;font-size:11px;color:#4B5563;">
+              ${escapeHtml(footerContact)}
+            </td>
+          </tr>
+        </table>
+      </td>
+    </tr>
+  </table>
+</body>
+</html>`;
+}
+async function sendPaymentReceiptEmail(recipientEmail, snapshot, pdfBuffer, options) {
+  const smtp = createSmtpTransport();
+  const normalizedRecipient = recipientEmail.trim().toLowerCase();
+  const rawOwnerCopy = options.ownerCopyEmail?.trim().toLowerCase() || null;
+  const ccRecipient = rawOwnerCopy && rawOwnerCopy !== normalizedRecipient ? rawOwnerCopy : void 0;
+  const lang = normalizeLanguage2(snapshot.language);
+  if (!smtp) {
+    return {
+      status: "queued_no_smtp",
+      ownerCopyEmail: rawOwnerCopy,
+      errorMessage: "SMTP not configured."
+    };
+  }
+  const subject = lang === "en" ? `Payment Received & Booking Confirmed \u2014 ${snapshot.reference}` : lang === "fr" ? `Paiement re\xE7u et r\xE9servation confirm\xE9e \u2014 ${snapshot.reference}` : `Pago recibido y reserva confirmada \u2014 ${snapshot.reference}`;
+  const msg = lang === "en" ? `Thank you for booking with AUTOCARES REHENE. Your payment has been successfully received and your booking is confirmed.` : lang === "fr" ? `Merci d\u2019avoir r\xE9serv\xE9 avec AUTOCARES REHENE. Votre paiement a bien \xE9t\xE9 re\xE7u et votre r\xE9servation est confirm\xE9e.` : `Gracias por reservar con AUTOCARES REHENE. Su pago se ha recibido correctamente y su reserva est\xE1 confirmada.`;
+  const bodyHtml = `
+    <p style="margin:0 0 12px 0;font-size:15px;font-weight:700;color:#0D0D0F;">${escapeHtml(EMAIL_COPY[lang].greeting(snapshot.customer.fullName))}</p>
+    <p style="margin:0 0 18px 0;font-size:14px;line-height:1.6;color:#374151;">${escapeHtml(msg)}</p>
+    <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="background:#ECFDF5;border:1px solid #A7F3D0;border-radius:12px;margin-bottom:18px;">
+      <tr>
+        <td style="padding:16px 18px;font-size:13px;color:#065F46;">
+          <div><strong>${escapeHtml(snapshot.reference)}</strong> \xB7 ${escapeHtml(options.transactionId)}</div>
+          <div style="margin-top:6px;font-size:20px;font-weight:800;color:#047857;">${escapeHtml(fmtEur2(options.amountPaid))}</div>
+          ${options.paymentMethodLabel ? `<div style="margin-top:4px;font-size:12px;">${escapeHtml(options.paymentMethodLabel)}</div>` : ""}
+          <div style="margin-top:4px;font-size:11px;">${escapeHtml(formatDateDDMMYYYY2(options.paidAtIso.slice(0, 10)))}</div>
+        </td>
+      </tr>
+    </table>
+    <p style="margin:0;font-size:13px;color:#4B5563;">${escapeHtml(snapshot.departureLocation)}${snapshot.destination ? ` \u2192 ${escapeHtml(snapshot.destination)}` : ""}<br/>${escapeHtml(formatDateDDMMYYYY2(snapshot.outboundDate))} ${escapeHtml(snapshot.outboundTime)} \xB7 ${escapeHtml(snapshot.vehicleName)}</p>
+  `;
+  try {
+    await smtp.transporter.sendMail({
+      from: smtp.from,
+      to: normalizedRecipient,
+      cc: ccRecipient,
+      replyTo: rawOwnerCopy || void 0,
+      subject,
+      text: `${msg}
+
+Ref: ${snapshot.reference}
+Transaction: ${options.transactionId}
+Amount Paid: ${fmtEur2(options.amountPaid)}
+Route: ${snapshot.departureLocation} -> ${snapshot.destination}
+Date: ${snapshot.outboundDate} ${snapshot.outboundTime}`,
+      html: wrapBrandedEmail(lang, lang === "es" ? "PAGO CONFIRMADO" : lang === "fr" ? "PAIEMENT CONFIRM\xC9" : "PAYMENT CONFIRMED", snapshot.reference, "#10B981", bodyHtml),
+      attachments: [
+        {
+          filename: `AUTOCARES-REHENE-Confirmation-${sanitizeRefForFilename(snapshot.reference)}.pdf`,
+          content: pdfBuffer,
+          contentType: "application/pdf"
+        }
+      ]
+    });
+    return { status: "sent", ownerCopyEmail: rawOwnerCopy };
+  } catch (err) {
+    console.error("[email] Receipt send failed:", err);
+    return { status: "failed", ownerCopyEmail: rawOwnerCopy, errorMessage: err instanceof Error ? err.message : "SMTP error" };
+  }
+}
+async function sendPaymentFailedEmail(recipientEmail, snapshot, options) {
+  const smtp = createSmtpTransport();
+  const normalizedRecipient = recipientEmail.trim().toLowerCase();
+  const rawOwnerCopy = options.ownerCopyEmail?.trim().toLowerCase() || null;
+  const lang = normalizeLanguage2(snapshot.language);
+  if (!smtp) return { status: "queued_no_smtp", ownerCopyEmail: rawOwnerCopy };
+  const subject = lang === "en" ? `Payment Failed \u2014 Retry Booking ${snapshot.reference}` : lang === "fr" ? `\xC9chec du paiement \u2014 R\xE9essayer ${snapshot.reference}` : `Pago no completado \u2014 Reintentar reserva ${snapshot.reference}`;
+  const retryLabel = lang === "en" ? "Retry Payment" : lang === "fr" ? "R\xE9essayer le paiement" : "Reintentar pago";
+  const desc3 = lang === "en" ? `We could not complete your payment of ${fmtEur2(options.amount)} for booking ${snapshot.reference}. Your quotation is still saved \u2014 click below to retry securely without creating a new booking.` : lang === "fr" ? `Votre paiement de ${fmtEur2(options.amount)} pour la r\xE9servation ${snapshot.reference} n'a pas abouti. Votre devis reste enregistr\xE9 \u2014 cliquez ci-dessous pour r\xE9essayer.` : `No se pudo completar su pago de ${fmtEur2(options.amount)} para la reserva ${snapshot.reference}. Su presupuesto sigue guardado \u2014 puede reintentar el pago de forma segura sin crear una nueva reserva.`;
+  const bodyHtml = `
+    <p style="margin:0 0 12px 0;font-size:15px;font-weight:700;color:#0D0D0F;">${escapeHtml(EMAIL_COPY[lang].greeting(snapshot.customer.fullName))}</p>
+    <p style="margin:0 0 14px 0;font-size:14px;line-height:1.6;color:#374151;">${escapeHtml(desc3)}</p>
+    ${options.failureReason ? `<p style="margin:0 0 18px 0;padding:12px 14px;background:#FEF2F2;border:1px solid #FECACA;border-radius:10px;font-size:12px;color:#991B1B;">${escapeHtml(options.failureReason)}</p>` : ""}
+    <table role="presentation" cellspacing="0" cellpadding="0" border="0" align="center" style="margin:18px auto 0 auto;">
+      <tr><td style="border-radius:10px;background-color:#FF5C00;"><a href="${escapeHtml(options.retryUrl)}" style="display:inline-block;padding:12px 24px;font-size:14px;font-weight:700;color:#FFFFFF;text-decoration:none;">${escapeHtml(retryLabel)}</a></td></tr>
+    </table>
+  `;
+  try {
+    await smtp.transporter.sendMail({
+      from: smtp.from,
+      to: normalizedRecipient,
+      cc: rawOwnerCopy && rawOwnerCopy !== normalizedRecipient ? rawOwnerCopy : void 0,
+      subject,
+      text: `${desc3}
+
+Retry: ${options.retryUrl}`,
+      html: wrapBrandedEmail(lang, lang === "es" ? "PAGO NO COMPLETADO" : lang === "fr" ? "PAIEMENT \xC9CHOU\xC9" : "PAYMENT FAILED", snapshot.reference, "#EF4444", bodyHtml)
+    });
+    return { status: "sent", ownerCopyEmail: rawOwnerCopy };
+  } catch (err) {
+    console.error("[email] Failure notice error:", err);
+    return { status: "failed", ownerCopyEmail: rawOwnerCopy, errorMessage: err instanceof Error ? err.message : "SMTP error" };
+  }
+}
+async function sendRefundConfirmationEmail(recipientEmail, snapshot, options) {
+  const smtp = createSmtpTransport();
+  const normalizedRecipient = recipientEmail.trim().toLowerCase();
+  const rawOwnerCopy = options.ownerCopyEmail?.trim().toLowerCase() || null;
+  const lang = normalizeLanguage2(snapshot.language);
+  if (!smtp) return { status: "queued_no_smtp", ownerCopyEmail: rawOwnerCopy };
+  const subject = lang === "en" ? `Refund Processed \u2014 ${snapshot.reference}` : lang === "fr" ? `Remboursement effectu\xE9 \u2014 ${snapshot.reference}` : `Reembolso procesado \u2014 ${snapshot.reference}`;
+  const desc3 = lang === "en" ? `A ${options.isFullRefund ? "full" : "partial"} refund of ${fmtEur2(options.refundAmount)} has been issued for booking ${snapshot.reference} (Refund ID: ${options.refundId}). Funds usually appear within 5\u201310 business days.` : lang === "fr" ? `Un remboursement ${options.isFullRefund ? "int\xE9gral" : "partiel"} de ${fmtEur2(options.refundAmount)} a \xE9t\xE9 effectu\xE9 pour la r\xE9servation ${snapshot.reference} (ID : ${options.refundId}).` : `Se ha emitido un reembolso ${options.isFullRefund ? "total" : "parcial"} de ${fmtEur2(options.refundAmount)} para la reserva ${snapshot.reference} (ID: ${options.refundId}). El importe suele reflejarse en 5\u201310 d\xEDas laborables.`;
+  const bodyHtml = `
+    <p style="margin:0 0 12px 0;font-size:15px;font-weight:700;color:#0D0D0F;">${escapeHtml(EMAIL_COPY[lang].greeting(snapshot.customer.fullName))}</p>
+    <p style="margin:0 0 16px 0;font-size:14px;line-height:1.6;color:#374151;">${escapeHtml(desc3)}</p>
+    ${options.reason ? `<p style="margin:0;font-size:12px;color:#6B7280;">${escapeHtml(options.reason)}</p>` : ""}
+  `;
+  try {
+    await smtp.transporter.sendMail({
+      from: smtp.from,
+      to: normalizedRecipient,
+      cc: rawOwnerCopy && rawOwnerCopy !== normalizedRecipient ? rawOwnerCopy : void 0,
+      subject,
+      text: desc3,
+      html: wrapBrandedEmail(lang, lang === "es" ? "REEMBOLSO CONFIRMADO" : lang === "fr" ? "REMBOURSEMENT" : "REFUND PROCESSED", snapshot.reference, "#3B82F6", bodyHtml)
+    });
+    return { status: "sent", ownerCopyEmail: rawOwnerCopy };
+  } catch (err) {
+    console.error("[email] Refund notice error:", err);
+    return { status: "failed", ownerCopyEmail: rawOwnerCopy, errorMessage: err instanceof Error ? err.message : "SMTP error" };
+  }
+}
+
+// src/server/stripeService.ts
+import crypto3 from "node:crypto";
+import Stripe from "stripe";
+import { and, desc, eq as eq3, inArray } from "drizzle-orm";
+var stripeInstance = null;
+var lastKeyFingerprint = "";
+function isStripeConfigured() {
+  const secret = process.env["STRIPE_SECRET_KEY"]?.trim() || "";
+  return secret.startsWith("sk_");
+}
+function getStripeMode() {
+  const secret = process.env["STRIPE_SECRET_KEY"]?.trim() || "";
+  if (secret.startsWith("sk_test_")) return "test";
+  if (secret.startsWith("sk_live_")) return "live";
+  return null;
+}
+function getStripePublicConfig() {
+  const publishableKey = process.env["STRIPE_PUBLISHABLE_KEY"]?.trim() || "";
+  const configured = isStripeConfigured() && publishableKey.startsWith("pk_");
+  return {
+    configured,
+    publishableKey: configured ? publishableKey : null,
+    currency: "EUR",
+    mode: getStripeMode(),
+    hostedCheckoutAvailable: isStripeConfigured()
+  };
+}
+function getStripeClient() {
+  const secret = process.env["STRIPE_SECRET_KEY"]?.trim();
+  if (!secret || !secret.startsWith("sk_")) {
+    throw new Error(
+      "Stripe is not configured. Set STRIPE_SECRET_KEY and STRIPE_PUBLISHABLE_KEY in your environment variables."
+    );
+  }
+  const fp = secret.slice(0, 14);
+  if (!stripeInstance || lastKeyFingerprint !== fp) {
+    stripeInstance = new Stripe(secret, {
+      maxNetworkRetries: 2,
+      timeout: 15e3
+    });
+    lastKeyFingerprint = fp;
+  }
+  return stripeInstance;
+}
+function euroToCents(amountEur) {
+  const safe = Number(amountEur);
+  if (!Number.isFinite(safe) || safe <= 0) return 0;
+  return Math.round((safe + Number.EPSILON) * 100);
+}
+function formatPaymentMethodLabel(methodType, brand, last4) {
+  const cleanBrand = brand ? brand.charAt(0).toUpperCase() + brand.slice(1) : null;
+  if (cleanBrand && last4) return `${cleanBrand} \u2022\u2022\u2022\u2022 ${last4}`;
+  if (methodType === "apple_pay") return "Apple Pay";
+  if (methodType === "google_pay") return "Google Pay";
+  if (methodType === "link") return "Link";
+  if (methodType) return methodType.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
+  return null;
+}
+function safeToIso(val) {
+  if (!val) return (/* @__PURE__ */ new Date()).toISOString();
+  if (val instanceof Date) return val.toISOString();
+  try {
+    const d = new Date(String(val));
+    if (!Number.isNaN(d.getTime())) return d.toISOString();
+  } catch {
+  }
+  return (/* @__PURE__ */ new Date()).toISOString();
+}
+function mapPaymentRow(row, customer, refundRows) {
+  const mappedRefunds = refundRows?.map((r) => ({
+    id: r.id,
+    paymentId: r.paymentId,
+    bookingId: r.bookingId,
+    stripeRefundId: r.stripeRefundId,
+    amount: Number(r.amount),
+    currency: r.currency,
+    reason: r.reason ?? null,
+    status: r.status,
+    createdByEmail: r.createdByEmail ?? null,
+    createdAt: safeToIso(r.createdAt)
+  }));
+  return {
+    id: row.id,
+    bookingId: row.bookingId,
+    customerId: row.customerId,
+    bookingReference: row.bookingReference,
+    stripeCustomerId: row.stripeCustomerId ?? null,
+    stripeSessionId: row.stripeSessionId ?? null,
+    stripePaymentIntentId: row.stripePaymentIntentId ?? null,
+    transactionId: row.transactionId ?? null,
+    amount: Number(row.amount),
+    refundedAmount: Number(row.refundedAmount || 0),
+    currency: row.currency || "EUR",
+    status: row.status || "pending",
+    paymentMethodType: row.paymentMethodType ?? null,
+    cardBrand: row.cardBrand ?? null,
+    cardLast4: row.cardLast4 ?? null,
+    failureReason: row.failureReason ?? null,
+    receiptUrl: row.receiptUrl ?? null,
+    billingName: row.billingName ?? null,
+    billingEmail: row.billingEmail ?? null,
+    billingAddress: row.billingAddress ?? null,
+    createdAt: safeToIso(row.createdAt),
+    completedAt: row.completedAt ? safeToIso(row.completedAt) : null,
+    updatedAt: safeToIso(row.updatedAt),
+    customerName: customer?.fullName ?? row.billingName ?? null,
+    customerEmail: customer?.email ?? row.billingEmail ?? null,
+    customerPhone: customer?.phone ?? null,
+    ...mappedRefunds ? { refunds: mappedRefunds } : {}
+  };
+}
+function resolveNextPaymentStatus(current, incoming) {
+  if (current === "refunded") return "refunded";
+  if (current === "partially_refunded" && incoming !== "refunded") {
+    return current;
+  }
+  if (current === "paid" && (incoming === "pending" || incoming === "processing" || incoming === "cancelled" || incoming === "failed")) {
+    return "paid";
+  }
+  return incoming;
+}
+async function getLatestPaymentForBooking(bookingId) {
+  const rows = await db.select().from(payments2).where(eq3(payments2.bookingId, bookingId)).orderBy(desc(payments2.id)).limit(5);
+  if (rows.length === 0) return null;
+  const authoritative = rows.find((r) => r.status === "paid" || r.status === "partially_refunded" || r.status === "refunded") || rows[0];
+  const refunds = await db.select().from(paymentRefunds2).where(eq3(paymentRefunds2.paymentId, authoritative.id)).orderBy(desc(paymentRefunds2.id));
+  return mapPaymentRow(authoritative, null, refunds);
+}
+async function blockVehicleForConfirmedBooking(bookingId) {
+  const [booking] = await db.select().from(bookings2).where(eq3(bookings2.id, bookingId)).limit(1);
+  if (!booking) return;
+  const spanEnd = booking.tripType === "return" && booking.returnDate ? booking.returnDate : booking.outboundDate;
+  await db.delete(vehicleAvailability2).where(eq3(vehicleAvailability2.bookingId, booking.id));
+  await db.insert(vehicleAvailability2).values({
+    vehicleId: booking.vehicleId,
+    startDate: booking.outboundDate,
+    endDate: spanEnd,
+    reason: "booking",
+    bookingId: booking.id,
+    notes: `Paid & confirmed booking ${booking.reference}`
+  });
+}
+async function extractChargeDetails(stripe, paymentIntentId) {
+  if (!paymentIntentId) {
+    return {
+      transactionId: null,
+      paymentMethodType: null,
+      cardBrand: null,
+      cardLast4: null,
+      receiptUrl: null,
+      failureReason: null
+    };
+  }
+  try {
+    const pi = await stripe.paymentIntents.retrieve(paymentIntentId, {
+      expand: ["latest_charge"]
+    });
+    const charge = pi.latest_charge && typeof pi.latest_charge === "object" ? pi.latest_charge : null;
+    const pmDetails = charge?.payment_method_details;
+    const walletType = pmDetails?.card?.wallet?.type || null;
+    const methodType = walletType || pmDetails?.type || pi.payment_method_types?.[0] || null;
+    return {
+      transactionId: charge?.id || pi.id,
+      paymentMethodType: methodType,
+      cardBrand: pmDetails?.card?.brand || null,
+      cardLast4: pmDetails?.card?.last4 || null,
+      receiptUrl: charge?.receipt_url || null,
+      failureReason: pi.last_payment_error?.message || null
+    };
+  } catch (err) {
+    console.warn("[stripe] Failed to expand PaymentIntent details:", err);
+    return {
+      transactionId: paymentIntentId,
+      paymentMethodType: null,
+      cardBrand: null,
+      cardLast4: null,
+      receiptUrl: null,
+      failureReason: null
+    };
+  }
+}
+async function finalizePaidPayment(params) {
+  const [existing] = await db.select().from(payments2).where(eq3(payments2.id, params.paymentRowId)).limit(1);
+  if (!existing) return null;
+  const alreadyPaid = existing.status === "paid" || existing.status === "partially_refunded" || existing.status === "refunded";
+  const piId = params.stripePaymentIntentId || existing.stripePaymentIntentId || null;
+  const details = isStripeConfigured() ? await extractChargeDetails(getStripeClient(), piId) : {
+    transactionId: piId || existing.transactionId,
+    paymentMethodType: existing.paymentMethodType,
+    cardBrand: existing.cardBrand,
+    cardLast4: existing.cardLast4,
+    receiptUrl: existing.receiptUrl,
+    failureReason: null
+  };
+  const nextStatus = resolveNextPaymentStatus(existing.status, "paid");
+  const completedAt = existing.completedAt || /* @__PURE__ */ new Date();
+  await db.update(payments2).set({
+    status: nextStatus,
+    stripePaymentIntentId: piId,
+    stripeCustomerId: params.stripeCustomerId || existing.stripeCustomerId,
+    transactionId: details.transactionId || existing.transactionId,
+    paymentMethodType: details.paymentMethodType || existing.paymentMethodType,
+    cardBrand: details.cardBrand || existing.cardBrand,
+    cardLast4: details.cardLast4 || existing.cardLast4,
+    receiptUrl: details.receiptUrl || existing.receiptUrl,
+    failureReason: null,
+    completedAt,
+    lastWebhookEventId: params.eventId || existing.lastWebhookEventId,
+    updatedAt: /* @__PURE__ */ new Date()
+  }).where(eq3(payments2.id, existing.id));
+  await db.update(bookings2).set({
+    paymentStatus: nextStatus,
+    status: "confirmed",
+    updatedAt: /* @__PURE__ */ new Date()
+  }).where(eq3(bookings2.id, existing.bookingId));
+  try {
+    await blockVehicleForConfirmedBooking(existing.bookingId);
+  } catch (blkErr) {
+    console.error("[stripe] Failed to create availability block:", blkErr);
+  }
+  if (!alreadyPaid) {
+    try {
+      const resolved = await params.resolveSnapshot(existing.bookingReference);
+      const ownerCopyEmail = await params.resolveOwnerEmail();
+      if (resolved) {
+        const methodLabel = formatPaymentMethodLabel(
+          details.paymentMethodType,
+          details.cardBrand,
+          details.cardLast4
+        );
+        const pdfBuffer = await generateQuotationPdfBuffer(resolved.snapshot, {
+          status: nextStatus,
+          transactionId: details.transactionId || piId,
+          paymentMethodLabel: methodLabel,
+          paidAt: completedAt.toISOString(),
+          amountPaid: Number(existing.amount),
+          refundedAmount: Number(existing.refundedAmount || 0)
+        });
+        const emailResult = await sendPaymentReceiptEmail(
+          resolved.snapshot.customer.email,
+          resolved.snapshot,
+          pdfBuffer,
+          {
+            ownerCopyEmail,
+            transactionId: details.transactionId || piId || existing.bookingReference,
+            amountPaid: Number(existing.amount),
+            paidAtIso: completedAt.toISOString(),
+            paymentMethodLabel: methodLabel,
+            receiptUrl: details.receiptUrl
+          }
+        );
+        await db.insert(emailLogs2).values({
+          bookingId: existing.bookingId,
+          quotationReference: existing.bookingReference,
+          recipientEmail: ownerCopyEmail && ownerCopyEmail !== resolved.snapshot.customer.email.toLowerCase() ? `${resolved.snapshot.customer.email} (CC: ${ownerCopyEmail})` : resolved.snapshot.customer.email,
+          subject: `Payment Receipt & Booking Confirmation ${existing.bookingReference}`,
+          status: emailResult.status,
+          errorMessage: emailResult.errorMessage ?? null
+        });
+      }
+    } catch (mailErr) {
+      console.error("[stripe] Payment receipt email failed:", mailErr);
+    }
+  }
+  return getLatestPaymentForBooking(existing.bookingId);
+}
+async function markPaymentFailed(params) {
+  const [existing] = await db.select().from(payments2).where(eq3(payments2.id, params.paymentRowId)).limit(1);
+  if (!existing) return null;
+  const nextStatus = resolveNextPaymentStatus(existing.status, "failed");
+  if (nextStatus !== "failed") {
+    return getLatestPaymentForBooking(existing.bookingId);
+  }
+  const alreadyFailed = existing.status === "failed";
+  await db.update(payments2).set({
+    status: "failed",
+    failureReason: params.failureReason || existing.failureReason || "Payment declined",
+    lastWebhookEventId: params.eventId || existing.lastWebhookEventId,
+    updatedAt: /* @__PURE__ */ new Date()
+  }).where(eq3(payments2.id, existing.id));
+  await db.update(bookings2).set({ paymentStatus: "failed", updatedAt: /* @__PURE__ */ new Date() }).where(eq3(bookings2.id, existing.bookingId));
+  if (!alreadyFailed) {
+    try {
+      const resolved = await params.resolveSnapshot(existing.bookingReference);
+      const ownerCopyEmail = await params.resolveOwnerEmail();
+      if (resolved) {
+        const retryUrl = `${params.siteOrigin}/checkout?ref=${encodeURIComponent(existing.bookingReference)}`;
+        await sendPaymentFailedEmail(resolved.snapshot.customer.email, resolved.snapshot, {
+          ownerCopyEmail,
+          amount: Number(existing.amount),
+          failureReason: params.failureReason || null,
+          retryUrl
+        });
+      }
+    } catch (mailErr) {
+      console.error("[stripe] Payment failed notification error:", mailErr);
+    }
+  }
+  return getLatestPaymentForBooking(existing.bookingId);
+}
+async function createOrReuseCheckoutSession(params) {
+  const stripe = getStripeClient();
+  const [booking] = await db.select().from(bookings2).where(eq3(bookings2.reference, params.reference)).limit(1);
+  if (!booking) {
+    throw Object.assign(new Error("Booking not found."), { statusCode: 404 });
+  }
+  const existingPaid = await db.select().from(payments2).where(
+    and(
+      eq3(payments2.bookingId, booking.id),
+      inArray(payments2.status, ["paid", "partially_refunded", "refunded"])
+    )
+  ).limit(1);
+  if (existingPaid.length > 0) {
+    throw Object.assign(new Error("This booking has already been paid."), { statusCode: 409 });
+  }
+  const [customer] = await db.select().from(customers2).where(eq3(customers2.id, booking.customerId)).limit(1);
+  const [vehicle] = await db.select().from(vehicles2).where(eq3(vehicles2.id, booking.vehicleId)).limit(1);
+  const amountEur = Number(booking.totalAmount);
+  const amountCents = euroToCents(amountEur);
+  if (amountCents < 50) {
+    throw Object.assign(new Error("Invalid booking amount for online payment."), { statusCode: 400 });
+  }
+  const recentSessions = await db.select().from(payments2).where(and(eq3(payments2.bookingId, booking.id), eq3(payments2.status, "pending"))).orderBy(desc(payments2.id)).limit(3);
+  for (const prev of recentSessions) {
+    if (prev.stripeSessionId && prev.amountCents === amountCents) {
+      try {
+        const s = await stripe.checkout.sessions.retrieve(prev.stripeSessionId);
+        if (s.status === "open" && s.url) {
+          return {
+            sessionId: s.id,
+            url: s.url,
+            paymentId: prev.id,
+            amount: amountEur,
+            currency: "EUR"
+          };
+        }
+      } catch {
+      }
+    }
+  }
+  const idempotencyKey = `ar-cs-${booking.reference}-${amountCents}-${crypto3.randomUUID().slice(0, 8)}`;
+  const customerEmail = (params.billingEmail || customer?.email || "").trim().toLowerCase() || void 0;
+  const routeText = booking.destination ? `${booking.departureLocation} \u2192 ${booking.destination}` : booking.departureLocation;
+  const session = await stripe.checkout.sessions.create(
+    {
+      mode: "payment",
+      currency: "eur",
+      customer_email: customerEmail,
+      client_reference_id: booking.reference,
+      billing_address_collection: "auto",
+      phone_number_collection: { enabled: true },
+      payment_intent_data: {
+        description: `AUTOCARES REHENE \u2014 ${booking.reference}`,
+        metadata: {
+          booking_id: String(booking.id),
+          booking_reference: booking.reference,
+          customer_id: String(booking.customerId)
+        }
+      },
+      line_items: [
+        {
+          price_data: {
+            currency: "eur",
+            unit_amount: amountCents,
+            product_data: {
+              name: `AUTOCARES REHENE \u2014 ${booking.reference}`,
+              description: `${vehicle?.name || "Private Coach"} | ${routeText} | ${booking.outboundDate}`.slice(0, 480)
+            }
+          },
+          quantity: 1
+        }
+      ],
+      metadata: {
+        booking_id: String(booking.id),
+        booking_reference: booking.reference,
+        customer_id: String(booking.customerId)
+      },
+      success_url: `${params.siteOrigin}/payment-success?ref=${encodeURIComponent(booking.reference)}&session_id={CHECKOUT_SESSION_ID}`,
+      cancel_url: `${params.siteOrigin}/payment-cancelled?ref=${encodeURIComponent(booking.reference)}&session_id={CHECKOUT_SESSION_ID}`
+    },
+    { idempotencyKey }
+  );
+  if (!session.url) {
+    throw new Error("Stripe did not return a checkout URL.");
+  }
+  const [ins] = await db.insert(payments2).values({
+    bookingId: booking.id,
+    customerId: booking.customerId,
+    bookingReference: booking.reference,
+    stripeCustomerId: typeof session.customer === "string" ? session.customer : null,
+    stripeSessionId: session.id,
+    stripePaymentIntentId: typeof session.payment_intent === "string" ? session.payment_intent : null,
+    amountCents,
+    amount: amountEur.toFixed(2),
+    refundedAmount: "0.00",
+    currency: "EUR",
+    status: "pending",
+    billingName: params.billingName || customer?.fullName || null,
+    billingEmail: customerEmail || null,
+    billingAddress: params.billingAddress || null,
+    idempotencyKey
+  });
+  await db.update(bookings2).set({ paymentStatus: "pending", updatedAt: /* @__PURE__ */ new Date() }).where(eq3(bookings2.id, booking.id));
+  return {
+    sessionId: session.id,
+    url: session.url,
+    paymentId: Number(ins.insertId),
+    amount: amountEur,
+    currency: "EUR"
+  };
+}
+async function createOrReusePaymentIntent(params) {
+  const stripe = getStripeClient();
+  const [booking] = await db.select().from(bookings2).where(eq3(bookings2.reference, params.reference)).limit(1);
+  if (!booking) {
+    throw Object.assign(new Error("Booking not found."), { statusCode: 404 });
+  }
+  const existingPaid = await db.select().from(payments2).where(
+    and(
+      eq3(payments2.bookingId, booking.id),
+      inArray(payments2.status, ["paid", "partially_refunded", "refunded"])
+    )
+  ).limit(1);
+  if (existingPaid.length > 0) {
+    throw Object.assign(new Error("This booking has already been paid."), { statusCode: 409 });
+  }
+  const [customer] = await db.select().from(customers2).where(eq3(customers2.id, booking.customerId)).limit(1);
+  const amountEur = Number(booking.totalAmount);
+  const amountCents = euroToCents(amountEur);
+  if (amountCents < 50) {
+    throw Object.assign(new Error("Invalid booking amount for online payment."), { statusCode: 400 });
+  }
+  const recentIntents = await db.select().from(payments2).where(and(eq3(payments2.bookingId, booking.id), eq3(payments2.status, "pending"))).orderBy(desc(payments2.id)).limit(3);
+  for (const prev of recentIntents) {
+    if (prev.stripePaymentIntentId && !prev.stripeSessionId && prev.amountCents === amountCents) {
+      try {
+        const pi2 = await stripe.paymentIntents.retrieve(prev.stripePaymentIntentId);
+        if (pi2.client_secret && (pi2.status === "requires_payment_method" || pi2.status === "requires_confirmation" || pi2.status === "requires_action")) {
+          return {
+            clientSecret: pi2.client_secret,
+            paymentIntentId: pi2.id,
+            paymentId: prev.id,
+            amount: amountEur,
+            currency: "EUR"
+          };
+        }
+      } catch {
+      }
+    }
+  }
+  const email = (params.billingEmail || customer?.email || "").trim().toLowerCase() || void 0;
+  const idempotencyKey = `ar-pi-${booking.reference}-${amountCents}-${crypto3.randomUUID().slice(0, 8)}`;
+  const pi = await stripe.paymentIntents.create(
+    {
+      amount: amountCents,
+      currency: "eur",
+      automatic_payment_methods: { enabled: true },
+      receipt_email: email,
+      description: `AUTOCARES REHENE \u2014 ${booking.reference}`,
+      metadata: {
+        booking_id: String(booking.id),
+        booking_reference: booking.reference,
+        customer_id: String(booking.customerId)
+      }
+    },
+    { idempotencyKey }
+  );
+  if (!pi.client_secret) {
+    throw new Error("Stripe did not return a PaymentIntent client secret.");
+  }
+  const [ins] = await db.insert(payments2).values({
+    bookingId: booking.id,
+    customerId: booking.customerId,
+    bookingReference: booking.reference,
+    stripePaymentIntentId: pi.id,
+    transactionId: pi.id,
+    amountCents,
+    amount: amountEur.toFixed(2),
+    refundedAmount: "0.00",
+    currency: "EUR",
+    status: "pending",
+    billingName: params.billingName || customer?.fullName || null,
+    billingEmail: email || null,
+    billingAddress: params.billingAddress || null,
+    idempotencyKey
+  });
+  await db.update(bookings2).set({ paymentStatus: "pending", updatedAt: /* @__PURE__ */ new Date() }).where(eq3(bookings2.id, booking.id));
+  return {
+    clientSecret: pi.client_secret,
+    paymentIntentId: pi.id,
+    paymentId: Number(ins.insertId),
+    amount: amountEur,
+    currency: "EUR"
+  };
+}
+async function verifyAuthoritativePaymentStatus(params) {
+  const [booking] = await db.select().from(bookings2).where(eq3(bookings2.reference, params.reference)).limit(1);
+  if (!booking) {
+    throw Object.assign(new Error("Booking not found."), { statusCode: 404 });
+  }
+  let targetRow;
+  if (params.sessionId) {
+    const [bySession] = await db.select().from(payments2).where(and(eq3(payments2.bookingId, booking.id), eq3(payments2.stripeSessionId, params.sessionId))).limit(1);
+    targetRow = bySession;
+  } else if (params.paymentIntentId) {
+    const [byPi] = await db.select().from(payments2).where(
+      and(
+        eq3(payments2.bookingId, booking.id),
+        eq3(payments2.stripePaymentIntentId, params.paymentIntentId)
+      )
+    ).limit(1);
+    targetRow = byPi;
+  }
+  if (!targetRow) {
+    const latest = await getLatestPaymentForBooking(booking.id);
+    if (latest) {
+      return {
+        payment: latest,
+        bookingPaymentStatus: booking.paymentStatus || latest.status
+      };
+    }
+    return {
+      payment: null,
+      bookingPaymentStatus: booking.paymentStatus || "unpaid"
+    };
+  }
+  if (isStripeConfigured() && targetRow.status !== "paid" && targetRow.status !== "refunded" && targetRow.status !== "partially_refunded") {
+    const stripe = getStripeClient();
+    try {
+      if (targetRow.stripeSessionId) {
+        const session = await stripe.checkout.sessions.retrieve(targetRow.stripeSessionId);
+        if (session.payment_status === "paid") {
+          const updated = await finalizePaidPayment({
+            paymentRowId: targetRow.id,
+            stripePaymentIntentId: typeof session.payment_intent === "string" ? session.payment_intent : null,
+            stripeCustomerId: typeof session.customer === "string" ? session.customer : null,
+            resolveSnapshot: params.resolveSnapshot,
+            resolveOwnerEmail: params.resolveOwnerEmail
+          });
+          return { payment: updated, bookingPaymentStatus: updated?.status || "paid" };
+        }
+        if (session.status === "expired") {
+          await db.update(payments2).set({ status: "cancelled", updatedAt: /* @__PURE__ */ new Date() }).where(eq3(payments2.id, targetRow.id));
+          await db.update(bookings2).set({ paymentStatus: "cancelled", updatedAt: /* @__PURE__ */ new Date() }).where(eq3(bookings2.id, booking.id));
+        }
+      } else if (targetRow.stripePaymentIntentId) {
+        const pi = await stripe.paymentIntents.retrieve(targetRow.stripePaymentIntentId);
+        if (pi.status === "succeeded") {
+          const updated = await finalizePaidPayment({
+            paymentRowId: targetRow.id,
+            stripePaymentIntentId: pi.id,
+            stripeCustomerId: typeof pi.customer === "string" ? pi.customer : null,
+            resolveSnapshot: params.resolveSnapshot,
+            resolveOwnerEmail: params.resolveOwnerEmail
+          });
+          return { payment: updated, bookingPaymentStatus: updated?.status || "paid" };
+        }
+        if (pi.status === "processing") {
+          await db.update(payments2).set({ status: "processing", updatedAt: /* @__PURE__ */ new Date() }).where(eq3(payments2.id, targetRow.id));
+          await db.update(bookings2).set({ paymentStatus: "processing", updatedAt: /* @__PURE__ */ new Date() }).where(eq3(bookings2.id, booking.id));
+        } else if (pi.status === "canceled") {
+          await db.update(payments2).set({ status: "cancelled", updatedAt: /* @__PURE__ */ new Date() }).where(eq3(payments2.id, targetRow.id));
+          await db.update(bookings2).set({ paymentStatus: "cancelled", updatedAt: /* @__PURE__ */ new Date() }).where(eq3(bookings2.id, booking.id));
+        } else if (pi.status === "requires_payment_method" && pi.last_payment_error) {
+          const updated = await markPaymentFailed({
+            paymentRowId: targetRow.id,
+            failureReason: pi.last_payment_error.message || "Payment declined",
+            siteOrigin: params.siteOrigin,
+            resolveSnapshot: params.resolveSnapshot,
+            resolveOwnerEmail: params.resolveOwnerEmail
+          });
+          return { payment: updated, bookingPaymentStatus: updated?.status || "failed" };
+        }
+      }
+    } catch (err) {
+      console.warn("[stripe] Live status verification warning:", err);
+    }
+  }
+  const fresh = await getLatestPaymentForBooking(booking.id);
+  const [freshBooking] = await db.select({ paymentStatus: bookings2.paymentStatus }).from(bookings2).where(eq3(bookings2.id, booking.id)).limit(1);
+  return {
+    payment: fresh,
+    bookingPaymentStatus: freshBooking?.paymentStatus || fresh?.status || "unpaid"
+  };
+}
+async function processStripeWebhookEvent(params) {
+  const webhookSecret = process.env["STRIPE_WEBHOOK_SECRET"]?.trim();
+  if (!webhookSecret) {
+    throw Object.assign(new Error("STRIPE_WEBHOOK_SECRET is not configured."), { statusCode: 503 });
+  }
+  if (!params.signature) {
+    throw Object.assign(new Error("Missing Stripe-Signature header."), { statusCode: 400 });
+  }
+  const stripe = getStripeClient();
+  const event = stripe.webhooks.constructEvent(params.rawBody, params.signature, webhookSecret);
+  const [seen] = await db.select().from(stripeWebhookEvents2).where(eq3(stripeWebhookEvents2.eventId, event.id)).limit(1);
+  if (seen) {
+    return { received: true, duplicate: true, eventType: event.type };
+  }
+  const findPaymentRow = async (opts) => {
+    if (opts.sessionId) {
+      const [row] = await db.select().from(payments2).where(eq3(payments2.stripeSessionId, opts.sessionId)).limit(1);
+      if (row) return row;
+    }
+    if (opts.paymentIntentId) {
+      const [row] = await db.select().from(payments2).where(eq3(payments2.stripePaymentIntentId, opts.paymentIntentId)).limit(1);
+      if (row) return row;
+    }
+    if (opts.reference) {
+      const [row] = await db.select().from(payments2).where(eq3(payments2.bookingReference, opts.reference)).orderBy(desc(payments2.id)).limit(1);
+      if (row) return row;
+    }
+    return null;
+  };
+  switch (event.type) {
+    case "checkout.session.completed":
+    case "checkout.session.async_payment_succeeded": {
+      const session = event.data.object;
+      const row = await findPaymentRow({
+        sessionId: session.id,
+        paymentIntentId: typeof session.payment_intent === "string" ? session.payment_intent : null,
+        reference: session.metadata?.["booking_reference"] || session.client_reference_id
+      });
+      if (row && session.payment_status === "paid") {
+        await finalizePaidPayment({
+          paymentRowId: row.id,
+          stripePaymentIntentId: typeof session.payment_intent === "string" ? session.payment_intent : null,
+          stripeCustomerId: typeof session.customer === "string" ? session.customer : null,
+          eventId: event.id,
+          resolveSnapshot: params.resolveSnapshot,
+          resolveOwnerEmail: params.resolveOwnerEmail
+        });
+      }
+      break;
+    }
+    case "checkout.session.async_payment_failed": {
+      const session = event.data.object;
+      const row = await findPaymentRow({
+        sessionId: session.id,
+        reference: session.metadata?.["booking_reference"] || session.client_reference_id
+      });
+      if (row) {
+        await markPaymentFailed({
+          paymentRowId: row.id,
+          failureReason: "Asynchronous payment failed.",
+          eventId: event.id,
+          siteOrigin: params.siteOrigin,
+          resolveSnapshot: params.resolveSnapshot,
+          resolveOwnerEmail: params.resolveOwnerEmail
+        });
+      }
+      break;
+    }
+    case "checkout.session.expired": {
+      const session = event.data.object;
+      const row = await findPaymentRow({
+        sessionId: session.id,
+        reference: session.metadata?.["booking_reference"] || session.client_reference_id
+      });
+      if (row) {
+        const nextStatus = resolveNextPaymentStatus(row.status, "cancelled");
+        if (nextStatus === "cancelled") {
+          await db.update(payments2).set({ status: "cancelled", lastWebhookEventId: event.id, updatedAt: /* @__PURE__ */ new Date() }).where(eq3(payments2.id, row.id));
+          await db.update(bookings2).set({ paymentStatus: "cancelled", updatedAt: /* @__PURE__ */ new Date() }).where(eq3(bookings2.id, row.bookingId));
+        }
+      }
+      break;
+    }
+    case "payment_intent.succeeded": {
+      const pi = event.data.object;
+      const row = await findPaymentRow({
+        paymentIntentId: pi.id,
+        reference: pi.metadata?.["booking_reference"] || null
+      });
+      if (row) {
+        await finalizePaidPayment({
+          paymentRowId: row.id,
+          stripePaymentIntentId: pi.id,
+          stripeCustomerId: typeof pi.customer === "string" ? pi.customer : null,
+          eventId: event.id,
+          resolveSnapshot: params.resolveSnapshot,
+          resolveOwnerEmail: params.resolveOwnerEmail
+        });
+      }
+      break;
+    }
+    case "payment_intent.processing": {
+      const pi = event.data.object;
+      const row = await findPaymentRow({
+        paymentIntentId: pi.id,
+        reference: pi.metadata?.["booking_reference"] || null
+      });
+      if (row) {
+        const nextStatus = resolveNextPaymentStatus(row.status, "processing");
+        if (nextStatus === "processing") {
+          await db.update(payments2).set({ status: "processing", lastWebhookEventId: event.id, updatedAt: /* @__PURE__ */ new Date() }).where(eq3(payments2.id, row.id));
+          await db.update(bookings2).set({ paymentStatus: "processing", updatedAt: /* @__PURE__ */ new Date() }).where(eq3(bookings2.id, row.bookingId));
+        }
+      }
+      break;
+    }
+    case "payment_intent.payment_failed": {
+      const pi = event.data.object;
+      const row = await findPaymentRow({
+        paymentIntentId: pi.id,
+        reference: pi.metadata?.["booking_reference"] || null
+      });
+      if (row) {
+        await markPaymentFailed({
+          paymentRowId: row.id,
+          failureReason: pi.last_payment_error?.message || "Payment declined",
+          eventId: event.id,
+          siteOrigin: params.siteOrigin,
+          resolveSnapshot: params.resolveSnapshot,
+          resolveOwnerEmail: params.resolveOwnerEmail
+        });
+      }
+      break;
+    }
+    case "charge.refunded": {
+      const charge = event.data.object;
+      const piId = typeof charge.payment_intent === "string" ? charge.payment_intent : null;
+      const row = await findPaymentRow({ paymentIntentId: piId });
+      if (row) {
+        const refundedEur = Math.round((charge.amount_refunded || 0) / 100 * 100) / 100;
+        const totalEur = Number(row.amount);
+        const nextStatus = refundedEur >= totalEur - 0.01 ? "refunded" : refundedEur > 0 ? "partially_refunded" : row.status;
+        await db.update(payments2).set({
+          refundedAmount: refundedEur.toFixed(2),
+          status: nextStatus,
+          lastWebhookEventId: event.id,
+          updatedAt: /* @__PURE__ */ new Date()
+        }).where(eq3(payments2.id, row.id));
+        await db.update(bookings2).set({ paymentStatus: nextStatus, updatedAt: /* @__PURE__ */ new Date() }).where(eq3(bookings2.id, row.bookingId));
+      }
+      break;
+    }
+    default:
+      break;
+  }
+  await db.insert(stripeWebhookEvents2).values({
+    eventId: event.id,
+    eventType: event.type
+  });
+  return { received: true, eventType: event.type };
+}
+async function issueAdminRefund(params) {
+  const stripe = getStripeClient();
+  const [row] = await db.select().from(payments2).where(eq3(payments2.id, params.paymentId)).limit(1);
+  if (!row) {
+    throw Object.assign(new Error("Payment record not found."), { statusCode: 404 });
+  }
+  if (row.status !== "paid" && row.status !== "partially_refunded") {
+    throw Object.assign(new Error("Only paid or partially refunded transactions can be refunded."), {
+      statusCode: 400
+    });
+  }
+  if (!row.stripePaymentIntentId) {
+    throw Object.assign(new Error("Missing Stripe PaymentIntent ID for this payment."), {
+      statusCode: 400
+    });
+  }
+  const totalAmount = Number(row.amount);
+  const alreadyRefunded = Number(row.refundedAmount || 0);
+  const remaining = Math.round((totalAmount - alreadyRefunded) * 100) / 100;
+  if (remaining <= 0) {
+    throw Object.assign(new Error("This payment has already been fully refunded."), {
+      statusCode: 400
+    });
+  }
+  const refundEur = params.amountEur !== void 0 && params.amountEur !== null ? Math.round(Number(params.amountEur) * 100) / 100 : remaining;
+  if (!Number.isFinite(refundEur) || refundEur <= 0 || refundEur > remaining + 1e-3) {
+    throw Object.assign(
+      new Error(`Refund amount must be between \u20AC0.01 and \u20AC${remaining.toFixed(2)}.`),
+      { statusCode: 400 }
+    );
+  }
+  const refundCents = euroToCents(Math.min(refundEur, remaining));
+  const stripeRefund = await stripe.refunds.create(
+    {
+      payment_intent: row.stripePaymentIntentId,
+      amount: refundCents,
+      reason: "requested_by_customer",
+      metadata: {
+        booking_reference: row.bookingReference,
+        admin_email: params.adminEmail,
+        note: (params.reason || "").slice(0, 200)
+      }
+    },
+    { idempotencyKey: `ar-refund-${row.id}-${refundCents}-${alreadyRefunded.toFixed(2)}` }
+  );
+  const actualRefundEur = Math.round(stripeRefund.amount / 100 * 100) / 100;
+  const newRefundedTotal = Math.round((alreadyRefunded + actualRefundEur) * 100) / 100;
+  const nextStatus = newRefundedTotal >= totalAmount - 0.01 ? "refunded" : "partially_refunded";
+  const [ins] = await db.insert(paymentRefunds2).values({
+    paymentId: row.id,
+    bookingId: row.bookingId,
+    stripeRefundId: stripeRefund.id,
+    amount: actualRefundEur.toFixed(2),
+    currency: "EUR",
+    reason: params.reason || null,
+    status: stripeRefund.status || "succeeded",
+    createdByEmail: params.adminEmail
+  });
+  await db.update(payments2).set({
+    refundedAmount: newRefundedTotal.toFixed(2),
+    status: nextStatus,
+    updatedAt: /* @__PURE__ */ new Date()
+  }).where(eq3(payments2.id, row.id));
+  await db.update(bookings2).set({
+    paymentStatus: nextStatus,
+    ...nextStatus === "refunded" ? { status: "cancelled" } : {},
+    updatedAt: /* @__PURE__ */ new Date()
+  }).where(eq3(bookings2.id, row.bookingId));
+  try {
+    const resolved = await params.resolveSnapshot(row.bookingReference);
+    const ownerCopyEmail = await params.resolveOwnerEmail();
+    if (resolved) {
+      await sendRefundConfirmationEmail(resolved.snapshot.customer.email, resolved.snapshot, {
+        ownerCopyEmail,
+        refundId: stripeRefund.id,
+        refundAmount: actualRefundEur,
+        totalPaid: totalAmount,
+        isFullRefund: nextStatus === "refunded",
+        reason: params.reason || null
+      });
+    }
+  } catch (mailErr) {
+    console.error("[stripe] Refund email failed:", mailErr);
+  }
+  const [createdRefund] = await db.select().from(paymentRefunds2).where(eq3(paymentRefunds2.id, Number(ins.insertId))).limit(1);
+  const updatedPayment = await getLatestPaymentForBooking(row.bookingId);
+  return {
+    payment: updatedPayment,
+    refund: {
+      id: createdRefund.id,
+      paymentId: createdRefund.paymentId,
+      bookingId: createdRefund.bookingId,
+      stripeRefundId: createdRefund.stripeRefundId,
+      amount: Number(createdRefund.amount),
+      currency: createdRefund.currency,
+      reason: createdRefund.reason ?? null,
+      status: createdRefund.status,
+      createdByEmail: createdRefund.createdByEmail ?? null,
+      createdAt: safeToIso(createdRefund.createdAt)
+    }
+  };
+}
 
 // src/utils/seo.ts
 function isSafeAssetUrl(raw) {
@@ -2122,6 +3294,9 @@ function buildRobotsTxt(baseUrl) {
     "Disallow: /owner",
     "Disallow: /owner/",
     "Disallow: /api/",
+    "Disallow: /checkout",
+    "Disallow: /payment-",
+    "Disallow: /booking-confirmation",
     "",
     `Sitemap: ${origin}/sitemap.xml`,
     ""
@@ -2336,6 +3511,7 @@ function mapBookingRow(b, customer, vehicle, logs) {
     totalAmount: Number(b.totalAmount),
     currency: b.currency,
     status: b.status,
+    paymentStatus: b.paymentStatus || "unpaid",
     comments: b.comments ?? null,
     language: b.language || "es",
     routePolyline: b.routePolyline ?? null,
@@ -2504,9 +3680,9 @@ function normalizeQuotationSnapshot(s) {
 }
 async function resolveQuotationSnapshotAndStatus(ref) {
   try {
-    const [booking] = await db.select().from(bookings2).where(eq3(bookings2.reference, ref)).limit(1);
+    const [booking] = await db.select().from(bookings2).where(eq4(bookings2.reference, ref)).limit(1);
     if (!booking) {
-      const [quotationRow] = await db.select().from(quotations2).where(eq3(quotations2.reference, ref)).limit(1);
+      const [quotationRow] = await db.select().from(quotations2).where(eq4(quotations2.reference, ref)).limit(1);
       if (quotationRow && quotationRow.snapshot) {
         const parsed = parseJsonObject(quotationRow.snapshot);
         if (parsed) {
@@ -2515,10 +3691,10 @@ async function resolveQuotationSnapshotAndStatus(ref) {
       }
       return null;
     }
-    const [customer] = await db.select().from(customers2).where(eq3(customers2.id, booking.customerId)).limit(1);
-    let [vehicle] = await db.select().from(vehicles2).where(eq3(vehicles2.id, booking.vehicleId)).limit(1);
+    const [customer] = await db.select().from(customers2).where(eq4(customers2.id, booking.customerId)).limit(1);
+    let [vehicle] = await db.select().from(vehicles2).where(eq4(vehicles2.id, booking.vehicleId)).limit(1);
     if (!vehicle || Number(vehicle.seats) < Number(booking.passengers)) {
-      const allEnabled = await db.select().from(vehicles2).where(eq3(vehicles2.enabled, true));
+      const allEnabled = await db.select().from(vehicles2).where(eq4(vehicles2.enabled, true));
       const fitting = allEnabled.filter((v) => Number(v.seats) >= Number(booking.passengers)).sort((a, b) => Number(a.seats) - Number(b.seats));
       if (fitting.length > 0) {
         vehicle = fitting[0];
@@ -2562,7 +3738,7 @@ async function resolveOwnerNotificationEmail() {
   if (envEmail && z.string().email().safeParse(envEmail).success) {
     return envEmail;
   }
-  const [ownerRow] = await db.select({ email: users2.email }).from(users2).where(eq3(users2.role, "owner")).limit(1);
+  const [ownerRow] = await db.select({ email: users2.email }).from(users2).where(eq4(users2.role, "owner")).limit(1);
   return ownerRow?.email?.trim().toLowerCase() || null;
 }
 var createBookingSchema = z.object({
@@ -2682,6 +3858,31 @@ async function startServer() {
     next();
   });
   app.use(compressionMiddleware);
+  app.post(
+    "/api/stripe/webhook",
+    express.raw({ type: "application/json", limit: "2mb" }),
+    async (req, res) => {
+      try {
+        await ensureDatabaseBootstrapped();
+        const sig = req.headers["stripe-signature"];
+        const rawBody = Buffer.isBuffer(req.body) ? req.body : Buffer.from(typeof req.body === "string" ? req.body : JSON.stringify(req.body || ""));
+        const result = await processStripeWebhookEvent({
+          rawBody,
+          signature: typeof sig === "string" ? sig : void 0,
+          siteOrigin: resolveSiteOrigin(req),
+          resolveSnapshot: resolveQuotationSnapshotAndStatus,
+          resolveOwnerEmail: resolveOwnerNotificationEmail
+        });
+        res.status(200).json(result);
+      } catch (err) {
+        const status = err?.statusCode || 400;
+        console.error("[stripe/webhook] Rejected event:", err instanceof Error ? err.message : err);
+        res.status(status).json({
+          error: err instanceof Error ? err.message : "Webhook signature verification failed."
+        });
+      }
+    }
+  );
   app.use(express.json({ limit: "15mb" }));
   const bookingRateLimit = createRateLimiter(15 * 60 * 1e3, 20);
   const emailRateLimit = createRateLimiter(15 * 60 * 1e3, 15);
@@ -2750,7 +3951,7 @@ async function startServer() {
   app.get("/api/bootstrap", async (_req, res) => {
     try {
       const [pricingRow] = await db.select().from(pricingSettings2).limit(1);
-      const vehicleRows = await db.select().from(vehicles2).where(eq3(vehicles2.enabled, true));
+      const vehicleRows = await db.select().from(vehicles2).where(eq4(vehicles2.enabled, true));
       const blockRows = await db.select().from(vehicleAvailability2);
       res.setHeader("Cache-Control", "public, max-age=30, stale-while-revalidate=120");
       res.json({
@@ -2802,9 +4003,9 @@ async function startServer() {
           return;
         }
       }
-      let [vehicle] = await db.select().from(vehicles2).where(and(eq3(vehicles2.id, data.vehicleId), eq3(vehicles2.enabled, true))).limit(1);
+      let [vehicle] = await db.select().from(vehicles2).where(and2(eq4(vehicles2.id, data.vehicleId), eq4(vehicles2.enabled, true))).limit(1);
       if (!vehicle || Number(vehicle.seats) < Number(data.passengers)) {
-        const allEnabledVehicles = await db.select().from(vehicles2).where(eq3(vehicles2.enabled, true));
+        const allEnabledVehicles = await db.select().from(vehicles2).where(eq4(vehicles2.enabled, true));
         const fitting = allEnabledVehicles.filter((v) => Number(v.seats) >= Number(data.passengers)).sort((a, b) => Number(a.seats) - Number(b.seats));
         if (fitting.length > 0) {
           vehicle = fitting[0];
@@ -2814,7 +4015,7 @@ async function startServer() {
         }
       }
       const spanEnd = data.tripType === "return" && data.returnDate ? data.returnDate : data.outboundDate;
-      const existingBlocks = await db.select().from(vehicleAvailability2).where(eq3(vehicleAvailability2.vehicleId, vehicle.id));
+      const existingBlocks = await db.select().from(vehicleAvailability2).where(eq4(vehicleAvailability2.vehicleId, vehicle.id));
       const hasConflict = existingBlocks.some(
         (blk) => hasDateRangeOverlap(data.outboundDate, spanEnd, blk.startDate, blk.endDate)
       );
@@ -2868,7 +4069,7 @@ async function startServer() {
       const reference = generateQuotationReference();
       const destinationValue = data.tripType === "valencia_tour" ? data.destination?.trim() || "Valencia City Tour" : data.destination || "";
       const { customer, booking, snapshot } = await db.transaction(async (tx) => {
-        const [existingCustomer] = await tx.select().from(customers2).where(eq3(customers2.email, normalizedEmail)).limit(1);
+        const [existingCustomer] = await tx.select().from(customers2).where(eq4(customers2.email, normalizedEmail)).limit(1);
         let customerId;
         if (existingCustomer) {
           customerId = existingCustomer.id;
@@ -2877,7 +4078,7 @@ async function startServer() {
             phone: data.customer.phone,
             companyName: data.customer.companyName || null,
             preferredLanguage: data.language
-          }).where(eq3(customers2.id, customerId));
+          }).where(eq4(customers2.id, customerId));
         } else {
           const [custInsert] = await tx.insert(customers2).values({
             fullName: data.customer.fullName,
@@ -2888,7 +4089,7 @@ async function startServer() {
           });
           customerId = Number(custInsert.insertId);
         }
-        const [savedCustomer] = await tx.select().from(customers2).where(eq3(customers2.id, customerId)).limit(1);
+        const [savedCustomer] = await tx.select().from(customers2).where(eq4(customers2.id, customerId)).limit(1);
         if (!savedCustomer) {
           throw new Error("Failed to retrieve customer record after save.");
         }
@@ -2947,7 +4148,7 @@ async function startServer() {
           routePolyline: data.routePolyline || null
         });
         const bookingId = Number(bookingInsert.insertId);
-        const [savedBooking] = await tx.select().from(bookings2).where(eq3(bookings2.id, bookingId)).limit(1);
+        const [savedBooking] = await tx.select().from(bookings2).where(eq4(bookings2.id, bookingId)).limit(1);
         if (!savedBooking) {
           throw new Error("Failed to retrieve booking record after save.");
         }
@@ -2981,8 +4182,8 @@ async function startServer() {
           errorMessage: result.errorMessage ?? null
         });
         if (result.status === "sent" && booking.status === "new") {
-          await db.update(bookings2).set({ status: "quotation_sent", updatedAt: /* @__PURE__ */ new Date() }).where(eq3(bookings2.id, booking.id));
-          const [sentUpdated] = await db.select().from(bookings2).where(eq3(bookings2.id, booking.id)).limit(1);
+          await db.update(bookings2).set({ status: "quotation_sent", updatedAt: /* @__PURE__ */ new Date() }).where(eq4(bookings2.id, booking.id));
+          const [sentUpdated] = await db.select().from(bookings2).where(eq4(bookings2.id, booking.id)).limit(1);
           if (sentUpdated) finalBooking = sentUpdated;
         }
         emailDelivery = {
@@ -3015,7 +4216,11 @@ async function startServer() {
       }
       res.json({
         quotation: resolved.snapshot,
-        status: resolved.status
+        status: resolved.status,
+        paymentStatus: await (async () => {
+          const [bk] = await db.select({ id: bookings2.id, paymentStatus: bookings2.paymentStatus }).from(bookings2).where(eq4(bookings2.reference, ref)).limit(1);
+          return bk?.paymentStatus || "unpaid";
+        })()
       });
     } catch (err) {
       console.error("GET /api/quotations/:reference failed:", err);
@@ -3070,7 +4275,7 @@ async function startServer() {
         ownerCopyEmail
       });
       const loggedRecipients = ownerCopyEmail && ownerCopyEmail !== recipient.toLowerCase() ? `${recipient} (CC: ${ownerCopyEmail})` : recipient;
-      const [booking] = await db.select().from(bookings2).where(eq3(bookings2.reference, ref)).limit(1);
+      const [booking] = await db.select().from(bookings2).where(eq4(bookings2.reference, ref)).limit(1);
       if (booking) {
         await db.insert(emailLogs2).values({
           bookingId: booking.id,
@@ -3081,7 +4286,7 @@ async function startServer() {
           errorMessage: result.errorMessage ?? null
         });
         if (result.status === "sent" && booking.status === "new") {
-          await db.update(bookings2).set({ status: "quotation_sent", updatedAt: /* @__PURE__ */ new Date() }).where(eq3(bookings2.id, booking.id));
+          await db.update(bookings2).set({ status: "quotation_sent", updatedAt: /* @__PURE__ */ new Date() }).where(eq4(bookings2.id, booking.id));
         }
       }
       res.json({
@@ -3095,9 +4300,329 @@ async function startServer() {
       res.status(500).json({ error: "Failed to process quotation email." });
     }
   });
+  const paymentRateLimit = createRateLimiter(15 * 60 * 1e3, 40);
+  app.get("/api/payments/config", (_req, res) => {
+    res.setHeader("Cache-Control", "no-store");
+    res.json(getStripePublicConfig());
+  });
+  app.get("/api/payments/booking/:reference", async (req, res) => {
+    try {
+      const ref = req.params.reference.trim();
+      const resolved = await resolveQuotationSnapshotAndStatus(ref);
+      if (!resolved) {
+        res.status(404).json({ error: "Booking not found." });
+        return;
+      }
+      const [booking] = await db.select().from(bookings2).where(eq4(bookings2.reference, ref)).limit(1);
+      const payment = booking ? await getLatestPaymentForBooking(booking.id) : null;
+      const latestEmails = booking ? await db.select().from(emailLogs2).where(eq4(emailLogs2.bookingId, booking.id)).orderBy(desc2(emailLogs2.id)).limit(5) : [];
+      res.setHeader("Cache-Control", "no-store");
+      res.json({
+        booking: resolved.snapshot,
+        bookingStatus: resolved.status,
+        paymentStatus: booking?.paymentStatus || payment?.status || "unpaid",
+        payment,
+        emailSent: latestEmails.some((e) => e.status === "sent"),
+        stripe: getStripePublicConfig()
+      });
+    } catch (err) {
+      console.error("GET /api/payments/booking/:reference failed:", err);
+      res.status(500).json({ error: "Failed to load booking payment details." });
+    }
+  });
+  const paymentInitSchema = z.object({
+    reference: z.string().trim().min(4).max(80),
+    acceptedTerms: z.boolean().refine((v) => v === true, {
+      message: "Please accept the Terms and Conditions before proceeding."
+    }),
+    billingName: z.string().trim().max(200).nullable().optional(),
+    billingEmail: z.string().trim().email().max(200).nullable().optional(),
+    billingPhone: z.string().trim().max(60).nullable().optional(),
+    billingAddress: z.string().trim().max(500).nullable().optional()
+  });
+  app.post("/api/payments/create-checkout-session", paymentRateLimit, async (req, res) => {
+    try {
+      const parsed = paymentInitSchema.safeParse(req.body);
+      if (!parsed.success) {
+        res.status(400).json({
+          error: parsed.error.issues[0]?.message || "Invalid checkout request."
+        });
+        return;
+      }
+      const result = await createOrReuseCheckoutSession({
+        reference: parsed.data.reference,
+        siteOrigin: resolveSiteOrigin(req),
+        billingName: parsed.data.billingName,
+        billingEmail: parsed.data.billingEmail,
+        billingPhone: parsed.data.billingPhone,
+        billingAddress: parsed.data.billingAddress
+      });
+      res.json(result);
+    } catch (err) {
+      const status = err?.statusCode || 500;
+      console.error("POST /api/payments/create-checkout-session failed:", err);
+      res.status(status).json({
+        error: err instanceof Error ? err.message : "Unable to start Stripe Checkout."
+      });
+    }
+  });
+  app.post("/api/payments/create-intent", paymentRateLimit, async (req, res) => {
+    try {
+      const parsed = paymentInitSchema.safeParse(req.body);
+      if (!parsed.success) {
+        res.status(400).json({
+          error: parsed.error.issues[0]?.message || "Invalid payment request."
+        });
+        return;
+      }
+      const result = await createOrReusePaymentIntent({
+        reference: parsed.data.reference,
+        billingName: parsed.data.billingName,
+        billingEmail: parsed.data.billingEmail,
+        billingPhone: parsed.data.billingPhone,
+        billingAddress: parsed.data.billingAddress
+      });
+      res.json(result);
+    } catch (err) {
+      const status = err?.statusCode || 500;
+      console.error("POST /api/payments/create-intent failed:", err);
+      res.status(status).json({
+        error: err instanceof Error ? err.message : "Unable to initialize Stripe PaymentElement."
+      });
+    }
+  });
+  app.get("/api/payments/verify", async (req, res) => {
+    try {
+      const ref = String(req.query["ref"] ?? "").trim();
+      const sessionId = String(req.query["session_id"] ?? "").trim() || null;
+      const paymentIntentId = String(req.query["payment_intent"] ?? "").trim() || null;
+      if (!ref) {
+        res.status(400).json({ error: "Booking reference is required." });
+        return;
+      }
+      const verified = await verifyAuthoritativePaymentStatus({
+        reference: ref,
+        sessionId,
+        paymentIntentId,
+        siteOrigin: resolveSiteOrigin(req),
+        resolveSnapshot: resolveQuotationSnapshotAndStatus,
+        resolveOwnerEmail: resolveOwnerNotificationEmail
+      });
+      const resolved = await resolveQuotationSnapshotAndStatus(ref);
+      const [booking] = await db.select().from(bookings2).where(eq4(bookings2.reference, ref)).limit(1);
+      const latestEmails = booking ? await db.select().from(emailLogs2).where(eq4(emailLogs2.bookingId, booking.id)).orderBy(desc2(emailLogs2.id)).limit(5) : [];
+      res.setHeader("Cache-Control", "no-store");
+      res.json({
+        booking: resolved?.snapshot || null,
+        bookingStatus: resolved?.status || null,
+        paymentStatus: verified.bookingPaymentStatus,
+        payment: verified.payment,
+        emailSent: latestEmails.some((e) => e.status === "sent")
+      });
+    } catch (err) {
+      const status = err?.statusCode || 500;
+      console.error("GET /api/payments/verify failed:", err);
+      res.status(status).json({
+        error: err instanceof Error ? err.message : "Failed to verify payment status."
+      });
+    }
+  });
+  app.post("/api/payments/cancel", async (req, res) => {
+    try {
+      const ref = String(req.body?.reference ?? "").trim();
+      const sessionId = String(req.body?.sessionId ?? "").trim() || null;
+      if (!ref) {
+        res.status(400).json({ error: "Booking reference is required." });
+        return;
+      }
+      const [booking] = await db.select().from(bookings2).where(eq4(bookings2.reference, ref)).limit(1);
+      if (!booking) {
+        res.status(404).json({ error: "Booking not found." });
+        return;
+      }
+      if (booking.paymentStatus !== "paid" && booking.paymentStatus !== "partially_refunded" && booking.paymentStatus !== "refunded") {
+        if (sessionId) {
+          await db.update(payments2).set({ status: "cancelled", updatedAt: /* @__PURE__ */ new Date() }).where(eq4(payments2.stripeSessionId, sessionId));
+        }
+        await db.update(bookings2).set({ paymentStatus: "cancelled", updatedAt: /* @__PURE__ */ new Date() }).where(eq4(bookings2.id, booking.id));
+      }
+      res.json({ ok: true });
+    } catch (err) {
+      console.error("POST /api/payments/cancel failed:", err);
+      res.status(500).json({ error: "Failed to update cancelled payment." });
+    }
+  });
+  app.get("/api/bookings/:reference/confirmation-pdf", async (req, res) => {
+    try {
+      const ref = req.params.reference.trim();
+      const resolved = await resolveQuotationSnapshotAndStatus(ref);
+      if (!resolved) {
+        res.status(404).json({ error: "Booking not found." });
+        return;
+      }
+      const snapshot = { ...resolved.snapshot };
+      const rawLang = String(req.query["lang"] ?? "").trim().toLowerCase().slice(0, 2);
+      if (rawLang === "en" || rawLang === "fr" || rawLang === "es") {
+        snapshot.language = rawLang;
+      }
+      const [booking] = await db.select().from(bookings2).where(eq4(bookings2.reference, ref)).limit(1);
+      const payment = booking ? await getLatestPaymentForBooking(booking.id) : null;
+      const pdfBuffer = await generateQuotationPdfBuffer(
+        snapshot,
+        payment ? {
+          status: payment.status,
+          transactionId: payment.transactionId || payment.stripePaymentIntentId,
+          paymentMethodLabel: formatPaymentMethodLabel(
+            payment.paymentMethodType,
+            payment.cardBrand,
+            payment.cardLast4
+          ),
+          paidAt: payment.completedAt || payment.createdAt,
+          amountPaid: payment.amount,
+          refundedAmount: payment.refundedAmount
+        } : null
+      );
+      const safeFileRef = ref.replace(/[^A-Za-z0-9_-]/g, "");
+      res.setHeader("Content-Type", "application/pdf");
+      res.setHeader(
+        "Content-Disposition",
+        `attachment; filename="AUTOCARES-REHENE-Confirmation-${safeFileRef}.pdf"`
+      );
+      res.setHeader("Cache-Control", "no-store");
+      res.send(pdfBuffer);
+    } catch (err) {
+      console.error("GET /api/bookings/:reference/confirmation-pdf failed:", err);
+      res.status(500).json({ error: "Failed to generate confirmation PDF." });
+    }
+  });
+  app.get("/api/owner/payments", requireOwnerAuth, async (_req, res) => {
+    try {
+      const allPayments = await db.select().from(payments2).orderBy(desc2(payments2.id));
+      const allCustomers = await db.select().from(customers2);
+      const allRefunds = await db.select().from(paymentRefunds2).orderBy(desc2(paymentRefunds2.id));
+      const custMap = new Map(allCustomers.map((c) => [c.id, c]));
+      const refundMap = /* @__PURE__ */ new Map();
+      for (const r of allRefunds) {
+        const list = refundMap.get(r.paymentId) || [];
+        list.push(r);
+        refundMap.set(r.paymentId, list);
+      }
+      const mapped = allPayments.map(
+        (p) => mapPaymentRow(p, custMap.get(p.customerId) || null, refundMap.get(p.id) || [])
+      );
+      const totalCollected = mapped.filter((p) => p.status === "paid" || p.status === "partially_refunded" || p.status === "refunded").reduce((sum, p) => sum + p.amount, 0);
+      const totalRefunded = mapped.reduce((sum, p) => sum + p.refundedAmount, 0);
+      res.json({
+        payments: mapped,
+        stats: {
+          totalTransactions: mapped.length,
+          paidCount: mapped.filter((p) => p.status === "paid").length,
+          pendingCount: mapped.filter((p) => p.status === "pending" || p.status === "processing").length,
+          failedCount: mapped.filter((p) => p.status === "failed").length,
+          cancelledCount: mapped.filter((p) => p.status === "cancelled").length,
+          refundedCount: mapped.filter((p) => p.status === "refunded" || p.status === "partially_refunded").length,
+          totalCollected: Math.round(totalCollected * 100) / 100,
+          totalRefunded: Math.round(totalRefunded * 100) / 100,
+          netRevenue: Math.round((totalCollected - totalRefunded) * 100) / 100
+        },
+        stripe: getStripePublicConfig()
+      });
+    } catch (err) {
+      console.error("GET /api/owner/payments failed:", err);
+      res.status(500).json({ error: "Failed to load payments." });
+    }
+  });
+  app.post("/api/owner/payments/:id/refund", requireOwnerAuth, async (req, res) => {
+    try {
+      const paymentId = Number(req.params.id);
+      if (!Number.isInteger(paymentId) || paymentId <= 0) {
+        res.status(400).json({ error: "Invalid payment ID." });
+        return;
+      }
+      const schema = z.object({
+        amount: z.number().positive().max(5e5).nullable().optional(),
+        reason: z.string().trim().max(400).nullable().optional()
+      });
+      const parsed = schema.safeParse(req.body || {});
+      if (!parsed.success) {
+        res.status(400).json({ error: "Invalid refund request." });
+        return;
+      }
+      const result = await issueAdminRefund({
+        paymentId,
+        amountEur: parsed.data.amount ?? null,
+        reason: parsed.data.reason ?? null,
+        adminEmail: req.owner.email,
+        resolveSnapshot: resolveQuotationSnapshotAndStatus,
+        resolveOwnerEmail: resolveOwnerNotificationEmail
+      });
+      res.json(result);
+    } catch (err) {
+      const status = err?.statusCode || 500;
+      console.error("POST /api/owner/payments/:id/refund failed:", err);
+      res.status(status).json({
+        error: err instanceof Error ? err.message : "Refund failed."
+      });
+    }
+  });
+  app.get("/api/owner/payments/export.csv", requireOwnerAuth, async (_req, res) => {
+    try {
+      const allPayments = await db.select().from(payments2).orderBy(desc2(payments2.id));
+      const allCustomers = await db.select().from(customers2);
+      const custMap = new Map(allCustomers.map((c) => [c.id, c]));
+      const csvCell = (val) => {
+        const s = String(val ?? "");
+        return `"${s.replace(/"/g, '""')}"`;
+      };
+      const header = [
+        "Payment ID",
+        "Booking Reference",
+        "Customer Name",
+        "Customer Email",
+        "Status",
+        "Amount (EUR)",
+        "Refunded (EUR)",
+        "Currency",
+        "Method",
+        "Card Brand",
+        "Last4",
+        "Transaction ID",
+        "PaymentIntent ID",
+        "Created At",
+        "Completed At"
+      ].join(",");
+      const lines = allPayments.map((p) => {
+        const c = custMap.get(p.customerId);
+        return [
+          p.id,
+          csvCell(p.bookingReference),
+          csvCell(c?.fullName || p.billingName || ""),
+          csvCell(c?.email || p.billingEmail || ""),
+          csvCell(p.status),
+          Number(p.amount).toFixed(2),
+          Number(p.refundedAmount || 0).toFixed(2),
+          csvCell(p.currency),
+          csvCell(p.paymentMethodType || ""),
+          csvCell(p.cardBrand || ""),
+          csvCell(p.cardLast4 || ""),
+          csvCell(p.transactionId || ""),
+          csvCell(p.stripePaymentIntentId || ""),
+          csvCell(safeToIsoString(p.createdAt)),
+          csvCell(p.completedAt ? safeToIsoString(p.completedAt) : "")
+        ].join(",");
+      });
+      const csv = "\uFEFF" + [header, ...lines].join("\r\n");
+      res.setHeader("Content-Type", "text/csv; charset=utf-8");
+      res.setHeader("Content-Disposition", 'attachment; filename="autocares-rehene-payments.csv"');
+      res.send(csv);
+    } catch (err) {
+      console.error("GET /api/owner/payments/export.csv failed:", err);
+      res.status(500).json({ error: "Failed to export CSV." });
+    }
+  });
   app.get("/api/auth/status", async (_req, res) => {
     try {
-      const [{ value: ownerCount }] = await db.select({ value: count2() }).from(users2).where(eq3(users2.role, "owner"));
+      const [{ value: ownerCount }] = await db.select({ value: count2() }).from(users2).where(eq4(users2.role, "owner"));
       res.json({
         hasOwners: Number(ownerCount) > 0,
         envConfigured: Boolean(
@@ -3123,7 +4648,7 @@ async function startServer() {
         });
         return;
       }
-      const [{ value: ownerCount }] = await db.select({ value: count2() }).from(users2).where(eq3(users2.role, "owner"));
+      const [{ value: ownerCount }] = await db.select({ value: count2() }).from(users2).where(eq4(users2.role, "owner"));
       if (Number(ownerCount) > 0 || process.env["OWNER_INITIAL_EMAIL"] && process.env["OWNER_INITIAL_PASSWORD"]) {
         res.status(403).json({
           error: "An owner account is already configured. Please sign in instead."
@@ -3137,7 +4662,7 @@ async function startServer() {
         role: "owner",
         mustChangePassword: false
       });
-      const [created] = await db.select().from(users2).where(eq3(users2.id, Number(insertRes.insertId))).limit(1);
+      const [created] = await db.select().from(users2).where(eq4(users2.id, Number(insertRes.insertId))).limit(1);
       const token = createOwnerToken({
         userId: created.id,
         email: created.email,
@@ -3183,7 +4708,7 @@ async function startServer() {
         return;
       }
       const email = parsed.data.email.trim().toLowerCase();
-      const [user] = await db.select().from(users2).where(eq3(users2.email, email)).limit(1);
+      const [user] = await db.select().from(users2).where(eq4(users2.email, email)).limit(1);
       if (!user || user.role !== "owner" || !user.passwordHash || !verifyPassword(parsed.data.password, user.passwordHash)) {
         const nextCount = failureRecord && now < failureRecord.resetAt ? failureRecord.count + 1 : 1;
         loginFailures.set(clientIp, {
@@ -3232,8 +4757,8 @@ async function startServer() {
           passwordHash: hashPassword(parsed.data.newPassword),
           mustChangePassword: false,
           updatedAt: /* @__PURE__ */ new Date()
-        }).where(eq3(users2.id, req.owner.userId));
-        const [updated] = await db.select().from(users2).where(eq3(users2.id, req.owner.userId)).limit(1);
+        }).where(eq4(users2.id, req.owner.userId));
+        const [updated] = await db.select().from(users2).where(eq4(users2.id, req.owner.userId)).limit(1);
         const token = createOwnerToken({
           userId: updated.id,
           email: updated.email,
@@ -3310,10 +4835,10 @@ async function startServer() {
   });
   app.get("/api/owner/bookings", requireOwnerAuth, async (_req, res) => {
     try {
-      const allBookings = await db.select().from(bookings2).orderBy(desc(bookings2.createdAt));
+      const allBookings = await db.select().from(bookings2).orderBy(desc2(bookings2.createdAt));
       const allCustomers = await db.select().from(customers2);
       const allVehicles = await db.select().from(vehicles2);
-      const allLogs = await db.select().from(emailLogs2).orderBy(desc(emailLogs2.sentAt));
+      const allLogs = await db.select().from(emailLogs2).orderBy(desc2(emailLogs2.sentAt));
       const custMap = {};
       for (const c of allCustomers) custMap[c.id] = c;
       const vehMap = {};
@@ -3348,14 +4873,14 @@ async function startServer() {
         });
         return;
       }
-      const [existing] = await db.select().from(bookings2).where(eq3(bookings2.id, id)).limit(1);
+      const [existing] = await db.select().from(bookings2).where(eq4(bookings2.id, id)).limit(1);
       if (!existing) {
         res.status(404).json({ error: "Booking not found." });
         return;
       }
       const patch = parsed.data;
       const nextVehicleId = patch.vehicleId ?? existing.vehicleId;
-      const [vehicle] = await db.select().from(vehicles2).where(eq3(vehicles2.id, nextVehicleId)).limit(1);
+      const [vehicle] = await db.select().from(vehicles2).where(eq4(vehicles2.id, nextVehicleId)).limit(1);
       if (!vehicle) {
         res.status(404).json({ error: "Selected vehicle not found." });
         return;
@@ -3370,7 +4895,7 @@ async function startServer() {
       const nextStatus = patch.status ?? existing.status;
       if (nextStatus === "confirmed") {
         const spanEnd = existing.tripType === "return" && nextReturnDate ? nextReturnDate : nextOutboundDate;
-        const blocks = await db.select().from(vehicleAvailability2).where(eq3(vehicleAvailability2.vehicleId, vehicle.id));
+        const blocks = await db.select().from(vehicleAvailability2).where(eq4(vehicleAvailability2.vehicleId, vehicle.id));
         const conflicting = blocks.some(
           (blk) => blk.bookingId !== existing.id && hasDateRangeOverlap(nextOutboundDate, spanEnd, blk.startDate, blk.endDate)
         );
@@ -3445,9 +4970,9 @@ async function startServer() {
         totalAmount: finalTotal.toFixed(2),
         comments: patch.comments !== void 0 ? patch.comments : existing.comments,
         updatedAt: /* @__PURE__ */ new Date()
-      }).where(eq3(bookings2.id, id));
-      const [updated] = await db.select().from(bookings2).where(eq3(bookings2.id, id)).limit(1);
-      await db.delete(vehicleAvailability2).where(eq3(vehicleAvailability2.bookingId, id));
+      }).where(eq4(bookings2.id, id));
+      const [updated] = await db.select().from(bookings2).where(eq4(bookings2.id, id)).limit(1);
+      await db.delete(vehicleAvailability2).where(eq4(vehicleAvailability2.bookingId, id));
       if (nextStatus === "confirmed") {
         const spanEnd = updated.tripType === "return" && updated.returnDate ? updated.returnDate : updated.outboundDate;
         await db.insert(vehicleAvailability2).values({
@@ -3459,13 +4984,13 @@ async function startServer() {
           notes: `Confirmed booking ${updated.reference}`
         });
       }
-      const [customer] = await db.select().from(customers2).where(eq3(customers2.id, updated.customerId)).limit(1);
+      const [customer] = await db.select().from(customers2).where(eq4(customers2.id, updated.customerId)).limit(1);
       const snapshot = buildSnapshotFromEntities(updated, customer, vehicle, pricing);
       await db.update(quotations2).set({
         snapshot: JSON.stringify(snapshot),
         totalAmount: finalTotal.toFixed(2),
         updatedAt: /* @__PURE__ */ new Date()
-      }).where(eq3(quotations2.bookingId, updated.id));
+      }).where(eq4(quotations2.bookingId, updated.id));
       res.json({ booking: mapBookingRow(updated, customer, vehicle) });
     } catch (err) {
       console.error("PATCH /api/owner/bookings/:id failed:", err);
@@ -3479,7 +5004,7 @@ async function startServer() {
         res.status(400).json({ error: "Invalid booking ID." });
         return;
       }
-      await db.delete(bookings2).where(eq3(bookings2.id, id));
+      await db.delete(bookings2).where(eq4(bookings2.id, id));
       res.json({ deleted: true });
     } catch (err) {
       console.error("DELETE /api/owner/bookings/:id failed:", err);
@@ -3526,7 +5051,7 @@ async function startServer() {
           returnDeadheadOutbound: d.returnDeadheadOutbound,
           returnDeadheadReturn: d.returnDeadheadReturn
         });
-        const [created] = await db.select().from(pricingSettings2).where(eq3(pricingSettings2.id, Number(insertRes.insertId))).limit(1);
+        const [created] = await db.select().from(pricingSettings2).where(eq4(pricingSettings2.id, Number(insertRes.insertId))).limit(1);
         res.json({ pricing: mapPricing(created) });
         return;
       }
@@ -3548,8 +5073,8 @@ async function startServer() {
         returnDeadheadOutbound: d.returnDeadheadOutbound,
         returnDeadheadReturn: d.returnDeadheadReturn,
         updatedAt: /* @__PURE__ */ new Date()
-      }).where(eq3(pricingSettings2.id, existing.id));
-      const [updated] = await db.select().from(pricingSettings2).where(eq3(pricingSettings2.id, existing.id)).limit(1);
+      }).where(eq4(pricingSettings2.id, existing.id));
+      const [updated] = await db.select().from(pricingSettings2).where(eq4(pricingSettings2.id, existing.id)).limit(1);
       res.json({ pricing: mapPricing(updated) });
     } catch (err) {
       console.error("PUT /api/owner/pricing failed:", err);
@@ -3610,7 +5135,7 @@ async function startServer() {
         enabled: d.enabled,
         sortOrder: d.sortOrder ?? 10
       });
-      const [created] = await db.select().from(vehicles2).where(eq3(vehicles2.id, Number(insertRes.insertId))).limit(1);
+      const [created] = await db.select().from(vehicles2).where(eq4(vehicles2.id, Number(insertRes.insertId))).limit(1);
       res.status(201).json({ vehicle: mapVehicle(created) });
     } catch (err) {
       console.error("POST /api/owner/vehicles failed:", err);
@@ -3632,7 +5157,7 @@ async function startServer() {
         });
         return;
       }
-      const [existing] = await db.select().from(vehicles2).where(eq3(vehicles2.id, id)).limit(1);
+      const [existing] = await db.select().from(vehicles2).where(eq4(vehicles2.id, id)).limit(1);
       if (!existing) {
         res.status(404).json({ error: "Vehicle not found." });
         return;
@@ -3674,8 +5199,8 @@ async function startServer() {
         enabled: d.enabled !== void 0 ? d.enabled : existing.enabled,
         sortOrder: d.sortOrder !== void 0 ? d.sortOrder : existing.sortOrder,
         updatedAt: /* @__PURE__ */ new Date()
-      }).where(eq3(vehicles2.id, id));
-      const [updated] = await db.select().from(vehicles2).where(eq3(vehicles2.id, id)).limit(1);
+      }).where(eq4(vehicles2.id, id));
+      const [updated] = await db.select().from(vehicles2).where(eq4(vehicles2.id, id)).limit(1);
       res.json({ vehicle: mapVehicle(updated) });
     } catch (err) {
       console.error("PATCH /api/owner/vehicles/:id failed:", err);
@@ -3689,9 +5214,9 @@ async function startServer() {
         res.status(400).json({ error: "Invalid vehicle ID." });
         return;
       }
-      const related = await db.select({ value: count2() }).from(bookings2).where(eq3(bookings2.vehicleId, id));
+      const related = await db.select({ value: count2() }).from(bookings2).where(eq4(bookings2.vehicleId, id));
       if (Number(related[0]?.value || 0) > 0) {
-        await db.update(vehicles2).set({ enabled: false, updatedAt: /* @__PURE__ */ new Date() }).where(eq3(vehicles2.id, id));
+        await db.update(vehicles2).set({ enabled: false, updatedAt: /* @__PURE__ */ new Date() }).where(eq4(vehicles2.id, id));
         res.json({
           deleted: false,
           disabled: true,
@@ -3699,7 +5224,7 @@ async function startServer() {
         });
         return;
       }
-      await db.delete(vehicles2).where(eq3(vehicles2.id, id));
+      await db.delete(vehicles2).where(eq4(vehicles2.id, id));
       res.json({ deleted: true });
     } catch (err) {
       console.error("DELETE /api/owner/vehicles/:id failed:", err);
@@ -3733,7 +5258,7 @@ async function startServer() {
         "image/webp": "webp",
         "image/avif": "avif"
       };
-      const filename = `coach-${crypto3.randomUUID()}.${extMap[mime] || "jpg"}`;
+      const filename = `coach-${crypto4.randomUUID()}.${extMap[mime] || "jpg"}`;
       const targetPath = path2.resolve(UPLOADS_DIR, filename);
       if (!targetPath.startsWith(UPLOADS_DIR + path2.sep)) {
         res.status(400).json({ error: "Invalid upload path." });
@@ -3795,7 +5320,7 @@ async function startServer() {
         bookingId: null,
         notes: d.notes || null
       });
-      const [created] = await db.select().from(vehicleAvailability2).where(eq3(vehicleAvailability2.id, Number(insertRes.insertId))).limit(1);
+      const [created] = await db.select().from(vehicleAvailability2).where(eq4(vehicleAvailability2.id, Number(insertRes.insertId))).limit(1);
       res.status(201).json({ block: created });
     } catch (err) {
       console.error("POST /api/owner/availability failed:", err);
@@ -3809,7 +5334,7 @@ async function startServer() {
         res.status(400).json({ error: "Invalid block ID." });
         return;
       }
-      await db.delete(vehicleAvailability2).where(eq3(vehicleAvailability2.id, id));
+      await db.delete(vehicleAvailability2).where(eq4(vehicleAvailability2.id, id));
       res.json({ deleted: true });
     } catch (err) {
       console.error("DELETE /api/owner/availability/:id failed:", err);
